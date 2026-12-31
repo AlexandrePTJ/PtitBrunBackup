@@ -758,6 +758,7 @@ export component MainWindow inherits Window {
 
     // The Windows code looks for these titles: they must not be translated.
     title: root.simulation ? "PtitBrunBackup (simulation)" : "PtitBrunBackup";
+    icon: @image-url("images/icon.svg");
     no-frame: true;
     resize-border-width: 6px;
     background: root.page == Page.question ? Theme.surface : Theme.background;
