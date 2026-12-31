@@ -14,8 +14,8 @@
 
 ## 3. Windows
 
-- [ ] 3.1 Download through WinHTTP with time limits, HTTPS only and a generic application name; verify in a Windows test on GitHub Actions with a public file, a missing file and an unknown host
-- [ ] 3.2 Start and watch the new version, release the instance lock before, and open the download page if the folder cannot be modified; verify in a Windows test that a small running program replaces itself, then that it comes back when the new one fails
+- [x] 3.1 Download through WinHTTP with time limits, HTTPS only and a generic application name; verify in a Windows test on GitHub Actions with a public file, a missing file and an unknown host
+- [x] 3.2 Start and watch the new version, release the instance lock before, and open the download page if the folder cannot be modified; verify in a Windows test that a small running program replaces itself, then that it comes back when the new one fails
 
 ## 4. Window
 
@@ -28,8 +28,8 @@
 ## 5. Publishing
 
 - [ ] 5.1 Create the two key pairs with the maintainer, embed the public keys, store the first private key in the `release` environment restricted to tags `v*`; verify that a run on a branch cannot read it and that the maintainer has a copy of both
-- [ ] 5.2 Share the tests between the two workflows and add the release workflow; verify that a wrong tag, a tag outside `main` and a failing test create no release
-- [ ] 5.3 Sign, check the signature with the embedded key and create the draft; verify that the draft holds the three files and is not visible to the application
+- [x] 5.2 Share the tests between the two workflows and add the release workflow; verify that a wrong tag, a tag outside `main` and a failing test create no release
+- [x] 5.3 Sign, check the signature with the embedded key and create the draft; verify that the draft holds the three files and is not visible to the application
 - [ ] 5.4 Write `docs/releasing.md`: changing the version, tagging, trying the draft, publishing, and replacing a lost or stolen key; verify by following it for the first release
 
 ## 6. Validation on Windows
