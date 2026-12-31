@@ -7,6 +7,11 @@ export global Texts {
     pure public function megabytes(value: float) -> string { @tr("{} MB", value) }
     pure public function gigabytes(value: float) -> string { @tr("{} GB", value) }
     pure public function terabytes(value: float) -> string { @tr("{} TB", value) }
+    pure public function percentage(n: int) -> string { @tr("{}%", n) }
+    pure public function thousands-separator() -> string { @tr(",") }
+    pure public function two-names(first: string, second: string) -> string {
+        @tr("{0} and {1}", first, second)
+    }
 
     // Age of a backup
     pure public function never() -> string { @tr("never") }
@@ -14,101 +19,261 @@ export global Texts {
     pure public function yesterday() -> string { @tr("yesterday") }
     pure public function days-ago(n: int) -> string { @tr("{n} day ago" | "{n} days ago" % n) }
     pure public function weeks-ago(n: int) -> string { @tr("{n} week ago" | "{n} weeks ago" % n) }
-    pure public function months-ago(n: int) -> string { @tr("{n} month ago" | "{n} months ago" % n) }
+    pure public function months-ago(n: int) -> string {
+        @tr("{n} month ago" | "{n} months ago" % n)
+    }
+
+    // Settings to do or unreadable
+    pure public function not-configured() -> string {
+        @tr("Your folders and disks still need to be chosen")
+    }
+    pure public function not-configured-help() -> string {
+        @tr("This is done once, with the person who helps you if needed.")
+    }
+    pure public function unreadable() -> string { @tr("The settings cannot be read") }
+    pure public function unreadable-help() -> string {
+        @tr("Backup is off for now. Ask the person who installed the application for help.")
+    }
 
     // Disks
     pure public function unnamed-disk() -> string { @tr("Unnamed disk") }
-    pure public function free-space(size: string) -> string { @tr("{} free", size) }
-    pure public function not-connected() -> string { @tr("not connected") }
-    pure public function duplicate-disk() -> string {
-        @tr("Two connected disks have the same identifier. Unplug one of them: neither will be used.")
+    pure public function same-identity() -> string { @tr("Two disks cannot be told apart") }
+    pure public function same-identity-help(disks: string) -> string {
+        @tr("{} have the same identity. Unplug one to continue.", disks)
     }
-    pure public function last-backup(age: string) -> string { @tr("Last backup: {}", age) }
+    pure public function same-identity-waiting() -> string {
+        @tr("Waiting…\nNeither will be used until then.")
+    }
+    pure public function no-disk() -> string { @tr("Connect a disk") }
+    pure public function no-disk-help() -> string { @tr("It will be recognized automatically.") }
+    pure public function overdue() -> string { @tr("It is time to back up") }
+    pure public function overdue-help() -> string {
+        @tr("Connect a disk, it will be recognized automatically.")
+    }
+    pure public function no-backup-yet() -> string { @tr("No backup yet") }
+    pure public function latest-backups(ages: string) -> string { @tr("Latest backups:\n{}", ages) }
+    pure public function disk-age(disk: string, age: string) -> string { @tr("{0} {1}", disk, age) }
+    pure public function one-disk(disk: string) -> string { @tr("{} is connected", disk) }
+    pure public function one-disk-help(age: string, size: string) -> string {
+        @tr("Last backup {0}, {1} free", age, size)
+    }
+    pure public function new-disk-help(size: string) -> string {
+        @tr("Never backed up, {} free", size)
+    }
+    pure public function two-disks(disks: string) -> string { @tr("{} are connected", disks) }
+    pure public function two-disks-help() -> string { @tr("Your files will be copied to both.") }
+    pure public function several-disks(n: int) -> string {
+        @tr("{n} disk is connected" | "{n} disks are connected" % n)
+    }
+    pure public function several-disks-help() -> string {
+        @tr("Your files will be copied to all of them.")
+    }
+    pure public function never-backed-up() -> string { @tr("never backed up") }
 
-    // Main message
-    pure public function settings-unreadable() -> string {
-        @tr("The settings cannot be read. Backup is disabled until they are fixed.")
+    // Backup in progress
+    pure public function searching() -> string { @tr("Looking for changes…") }
+    pure public function searching-help() -> string {
+        @tr("This can take a few minutes. You can walk away.")
     }
-    pure public function not-configured() -> string {
-        @tr("Open the settings to choose the folders and the disks.")
-    }
-    pure public function connect-disk(names: string) -> string {
-        @tr("Connect a backup disk to start: {}", names)
-    }
-    pure public function ready() -> string { @tr("Ready to back up.") }
-    pure public function analyzing() -> string { @tr("Looking for changes…") }
     pure public function copying(disk: string) -> string { @tr("Backing up to {}…", disk) }
+    pure public function copying-help() -> string {
+        @tr("You can walk away. Leave the disk connected.")
+    }
     pure public function stopping() -> string { @tr("Stopping…") }
-    pure public function other-disk(disk: string, age: string) -> string {
-        @tr("Remember {0} too, it was not connected. Last backup: {1}.", disk, age)
+    pure public function stopping-help() -> string {
+        @tr("Leave the disk connected a moment longer.")
     }
 
-    // Results
-    pure public function success() -> string { @tr("Backup successful.") }
-    pure public function files-not-copied(n: int) -> string {
-        @tr("Backup finished, but {n} item was not copied." | "Backup finished, but {n} items were not copied." % n)
+    // Success
+    pure public function safe() -> string { @tr("Your files are safe") }
+    pure public function safe-help(disk: string) -> string {
+        @tr("Backup to {} successful. Eject the disk before unplugging it.", disk)
     }
-    pure public function disk-lost() -> string {
-        @tr("Backup interrupted: the disk is no longer connected. Reconnect it and start again.")
+    pure public function safe-several-help(disks: string) -> string {
+        @tr("Backup to {} successful. Eject the disks before unplugging them.", disks)
     }
-    pure public function not-enough-space(size: string) -> string {
-        @tr("Backup not done: the disk is too full. {} more is needed.", size)
+    pure public function number-of-disks(n: int) -> string { @tr("{n} disk" | "{n} disks" % n) }
+    pure public function links-ignored(n: int) -> string {
+        @tr("{n} shortcut to another folder was not followed." | "{n} shortcuts to other folders were not followed." % n)
     }
-    pure public function disk-full() -> string { @tr("Backup interrupted: the disk is full.") }
-    pure public function refused() -> string {
-        @tr("Backup not done, as you asked. Nothing was changed on this disk.")
+
+    // Items not copied
+    pure public function almost-safe() -> string { @tr("Almost everything is safe") }
+    pure public function almost-safe-help(disk: string, n: int) -> string {
+        @tr("On {0}, {n} item was not copied. Everything else was." | "On {0}, {n} items were not copied. Everything else was." % n, disk)
     }
-    pure public function cancelled() -> string { @tr("Backup interrupted.") }
+
+    // Failures
+    pure public function stopped() -> string { @tr("The backup stopped") }
+    pure public function disk-lost-help(disk: string) -> string {
+        @tr("{} is no longer connected. Reconnect it and start again. Your files are still on this PC.", disk)
+    }
+    pure public function crashed-help() -> string {
+        @tr("Something unexpected happened. Start again, and ask for help if it happens again. Your files are still on this PC.")
+    }
+    pure public function not-enough-space(disk: string, size: string) -> string {
+        @tr("{0} is {1} short", disk, size)
+    }
+    pure public function not-enough-space-help() -> string {
+        @tr("Nothing was copied this time. Free up some space on the disk, or ask for help.")
+    }
+    pure public function disk-full(disk: string) -> string { @tr("{} is full", disk) }
+    pure public function disk-full-help() -> string {
+        @tr("The backup stopped partway. Free up some space on the disk, or ask for help.")
+    }
+    pure public function refused() -> string { @tr("Nothing was backed up, as you asked") }
+    pure public function previous-intact() -> string { @tr("Your previous backup is untouched.") }
+    pure public function cancelled() -> string { @tr("Backup stopped at your request") }
+    pure public function incomplete() -> string {
+        @tr("It is incomplete. Start again when you can.")
+    }
+    pure public function nothing-copied() -> string {
+        @tr("Nothing was copied. Start again when you can.")
+    }
     pure public function no-folder-found() -> string {
-        @tr("Backup not done: none of the folders was found.")
+        @tr("The folders to back up cannot be found")
     }
-    pure public function not-writable(reason: string) -> string {
-        @tr("Backup interrupted: the disk cannot be written ({}).", reason)
+    pure public function no-folder-found-help() -> string {
+        @tr("Open the settings to check where they are.")
     }
-    pure public function crashed() -> string {
-        @tr("The backup stopped unexpectedly. Please start it again.")
+    pure public function not-writable(disk: string) -> string { @tr("Cannot write to {}", disk) }
+    pure public function not-writable-help() -> string {
+        @tr("Unplug it, reconnect it and start again. If it happens again, ask for help.")
+    }
+    pure public function waiting-for(disk: string) -> string {
+        @tr("Waiting for {}…\nThe Back up button will return by itself.", disk)
+    }
+    pure public function waiting-for-disk() -> string {
+        @tr("Waiting for a disk…\nThe Back up button will return by itself.")
     }
 
-    // Details
-    pure public function detail(path: string, reason: string) -> string { @tr("{0}: {1}", path, reason) }
-    pure public function locked() -> string { @tr("open in another application") }
-    pure public function access-denied() -> string { @tr("access denied") }
-    pure public function changed-during-copy() -> string { @tr("modified during the backup") }
-    pure public function too-large() -> string { @tr("too large for this disk") }
-    pure public function case-conflict() -> string {
-        @tr("another item has the same name, except for capital letters")
+    // Different results
+    pure public function safe-on-one(safe: string, other: string) -> string {
+        @tr("Your files are safe on {0}, not on {1}", safe, other)
     }
-    pure public function unsupported() -> string { @tr("this type of item cannot be copied") }
-    pure public function other-error() -> string { @tr("unexpected error") }
-    pure public function other-error-code(code: string) -> string { @tr("unexpected error, code {}", code) }
-    pure public function folder-not-found() -> string { @tr("folder not found") }
-    pure public function link-ignored() -> string { @tr("shortcut to another folder, ignored") }
+    pure public function safe-on-some(safe: int, total: int) -> string {
+        @tr("Your files are safe on {n} disk out of {0}" | "Your files are safe on {n} disks out of {0}" % safe, total)
+    }
+    pure public function not-safe() -> string { @tr("The backup is not complete on any disk") }
+    pure public function disk-success() -> string { @tr("Backup successful") }
+    pure public function disk-partial(n: int) -> string {
+        @tr("{n} item was not copied" | "{n} items were not copied" % n)
+    }
+    pure public function disk-lost() -> string { @tr("No longer connected, the backup stopped") }
+    pure public function disk-short(size: string) -> string {
+        @tr("{} short, nothing was copied", size)
+    }
+    pure public function disk-is-full() -> string { @tr("Full, the backup stopped partway") }
+    pure public function disk-refused() -> string { @tr("Nothing was backed up, as you asked") }
+    pure public function disk-incomplete() -> string { @tr("Stopped at your request, incomplete") }
+    pure public function disk-untouched() -> string {
+        @tr("Stopped at your request, nothing was changed")
+    }
+    pure public function disk-no-folder() -> string {
+        @tr("The folders to back up cannot be found")
+    }
+    pure public function disk-not-writable() -> string { @tr("Cannot be written to") }
 
-    // Confirmations
-    pure public function massive-title(disk: string) -> string { @tr("Many changes for {}", disk) }
-    pure public function massive-folder(folder: string, affected: string, existing: string) -> string {
-        @tr("{0}: {1} of the {2} files already backed up were changed or deleted.", folder, affected, existing)
+    // List of items not copied
+    pure public function list-title(n: int) -> string {
+        @tr("{n} item was not copied" | "{n} items were not copied" % n)
     }
-    pure public function emptied-folder(folder: string) -> string {
-        @tr("{}: this folder is now empty.", folder)
+    pure public function list-links-title(n: int) -> string {
+        @tr("{n} shortcut was not followed" | "{n} shortcuts were not followed" % n)
     }
-    pure public function massive-question() -> string {
-        @tr("If you did not make these changes yourself, do not continue and ask for help. If you continue, the previous versions are kept.")
+    pure public function list-help(disks: string) -> string {
+        @tr("Everything else is safe on {}.", disks)
     }
+    pure public function with-code(location: string, code: string) -> string {
+        @tr("{0} (error {1})", location, code)
+    }
+    pure public function folder-missing() -> string { @tr("Folder not found") }
+    pure public function folder-missing-help() -> string {
+        @tr("Check where it is in the settings. Its previous backup is untouched.")
+    }
+    pure public function locked() -> string { @tr("Open in another application") }
+    pure public function locked-help() -> string { @tr("Close it, then back up again.") }
+    pure public function access-denied() -> string { @tr("Access denied") }
+    pure public function access-denied-help() -> string {
+        @tr("Ask for help if you need this item.")
+    }
+    pure public function changed() -> string { @tr("Changed during the backup") }
+    pure public function changed-help() -> string { @tr("Back up again.") }
+    pure public function too-large() -> string { @tr("Too large for this disk") }
+    pure public function too-large-help() -> string {
+        @tr("This file will not fit on a disk with this format. Ask for help.")
+    }
+    pure public function case-conflict() -> string { @tr("Same name as another item") }
+    pure public function case-conflict-help() -> string {
+        @tr("Only the capital letters differ. Rename one of them.")
+    }
+    pure public function unsupported() -> string { @tr("Cannot be copied") }
+    pure public function unsupported-help() -> string { @tr("This type of item is not supported.") }
+    pure public function other-error() -> string { @tr("Unexpected error") }
+    pure public function other-error-help() -> string {
+        @tr("Back up again. If it happens again, ask for help.")
+    }
+    pure public function link() -> string { @tr("Shortcut to another folder") }
+    pure public function link-help() -> string {
+        @tr("Its content is not backed up. Add that folder in the settings if you need it.")
+    }
+
+    // Questions
+    pure public function many-changes(folder: string) -> string {
+        @tr("Many files have changed in {}", folder)
+    }
+    pure public function many-changes-help(disk: string, affected: string, existing: string) -> string {
+        @tr("On {0}, {1} of the {2} files already backed up were changed or deleted.", disk, affected, existing)
+    }
+    pure public function many-changes-normal() -> string {
+        @tr("you tidied, renamed or moved many files.")
+    }
+    pure public function emptied(folder: string) -> string {
+        @tr("The {} folder is now empty", folder)
+    }
+    pure public function emptied-help(disk: string, n: int, files: string) -> string {
+        @tr("On {0}, {1} file from this folder was backed up last time." | "On {0}, {1} files from this folder were backed up last time." % n, disk, files)
+    }
+    pure public function emptied-normal() -> string {
+        @tr("you emptied or moved this folder yourself.")
+    }
+    pure public function stop-at(progress: string) -> string {
+        @tr("It is at {}. If you stop now, it will be incomplete.", progress)
+    }
+    pure public function close-at(progress: string) -> string {
+        @tr("It is at {}. If you close now, it will be incomplete.", progress)
+    }
+    pure public function stop-early() -> string { @tr("Nothing has been copied yet.") }
+
+    // Buttons
+    pure public function back-up() -> string { @tr("Back up") }
+    pure public function back-up-again() -> string { @tr("Back up again") }
+    pure public function see-list() -> string { @tr("See the list") }
+    pure public function open-settings() -> string { @tr("Open settings") }
+    pure public function close() -> string { @tr("Close") }
 
     // Settings
+    pure public function connected(size: string) -> string { @tr("Connected, {} free", size) }
+    pure public function free-space(size: string) -> string { @tr("{} free", size) }
+    pure public function not-connected() -> string { @tr("Not connected") }
+    pure public function duplicate() -> string { @tr("Same identity as another connected disk") }
+    pure public function already-listed(folder: string) -> string {
+        @tr("{} is already in the list.", folder)
+    }
     pure public function already-covered(folder: string, by: string) -> string {
-        @tr("{0} is already backed up with {1}.", folder, by)
+        @tr("The {0} folder was not added: it is already included in {1}.", folder, by)
     }
     pure public function contains-folder(folder: string, inner: string) -> string {
-        @tr("{0} contains {1}, which is already in the list. Remove it first.", folder, inner)
+        @tr("The {0} folder was not added: it contains {1}, which is already in the list. Remove {1} first.", folder, inner)
     }
     pure public function on-backup-disk(folder: string) -> string {
-        @tr("{} is on a backup disk, so it cannot be backed up.", folder)
+        @tr("The {} folder was not added: it is on a backup disk.", folder)
     }
-    pure public function invalid-path(folder: string) -> string { @tr("{} cannot be used.", folder) }
+    pure public function invalid-path(folder: string) -> string {
+        @tr("The {} folder cannot be used.", folder)
+    }
     pure public function disk-has-folder(disk: string, folder: string) -> string {
-        @tr("{0} contains {1}, which must be backed up. Choose another disk.", disk, folder)
+        @tr("{0} was not added: it contains {1}, which must be backed up. Choose another disk.", disk, folder)
     }
     pure public function save-failed() -> string { @tr("The settings could not be saved.") }
     pure public function replacing-damaged() -> string {

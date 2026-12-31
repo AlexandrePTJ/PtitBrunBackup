@@ -12,6 +12,7 @@ component FocusRing inherits Rectangle {
 component Clickable {
     in property <string> label;
     in property <length> radius;
+    in property <bool> enabled: true;
     out property <bool> hovered: touch.has-hover;
     out property <bool> pressed: touch.pressed;
     property <bool> ring;
@@ -19,10 +20,14 @@ component Clickable {
 
     accessible-role: button;
     accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled { root.clicked(); }
+    }
     forward-focus: scope;
 
     scope := FocusScope {
+        enabled: root.enabled;
         focus-gained(reason) => { root.ring = reason != FocusReason.pointer-click; }
         focus-lost => { root.ring = false; }
         key-pressed(event) => {
@@ -33,6 +38,7 @@ component Clickable {
             reject
         }
         touch := TouchArea {
+            enabled: root.enabled;
             mouse-cursor: pointer;
             clicked => { root.clicked(); }
         }
@@ -53,7 +59,6 @@ export component BigButton inherits Clickable {
     in property <length> font-size: 30px;
     label: root.text;
     radius: 20px;
-    min-height: 88px;
     Rectangle {
         border-radius: 20px;
         border-width: root.secondary ? 3px : 0px;
@@ -62,6 +67,7 @@ export component BigButton inherits Clickable {
             : root.pressed ? Theme.primary-pressed
             : root.hovered ? Theme.primary-hover : Theme.primary;
         Text {
+            width: parent.width - 16px;
             text: root.text;
             font-family: Theme.font;
             font-size: root.font-size;
@@ -76,6 +82,7 @@ export component BigButton inherits Clickable {
 
 export component SmallButton inherits Clickable {
     in property <string> text;
+    in property <color> fill: Theme.surface;
     label: root.text;
     radius: 14px;
     height: 48px;
@@ -85,7 +92,7 @@ export component SmallButton inherits Clickable {
         border-radius: 14px;
         border-width: 2px;
         border-color: Theme.text;
-        background: root.hovered ? Theme.background : Theme.surface;
+        background: root.hovered ? Theme.text.with-alpha(10%) : root.fill;
         caption := Text {
             text: root.text;
             font-family: Theme.font;
@@ -119,7 +126,6 @@ component TitleBarButton inherits Clickable {
 
 export component TitleBar inherits WindowMoveArea {
     in property <bool> show-settings: true;
-    in property <string> settings-label;
     callback settings;
     callback minimize;
     callback toggle-maximize;
@@ -141,12 +147,12 @@ export component TitleBar inherits WindowMoveArea {
             horizontal-stretch: 1;
         }
         if root.show-settings: Clickable {
-            label: root.settings-label;
+            label: @tr("Settings");
             radius: 8px;
             width: link.preferred-width + 28px;
             clicked => { root.settings(); }
             link := Text {
-                text: root.settings-label;
+                text: @tr("Settings");
                 font-family: Theme.font;
                 font-size: 14px;
                 font-weight: 600;
@@ -182,7 +188,6 @@ export component TitleBar inherits WindowMoveArea {
 // Dashed frame: something is expected from the user on the disk, there is nothing to click.
 export component WaitingFrame {
     in property <string> text;
-    min-height: 88px;
     property <float> w: root.width / 1px - 1.5;
     property <float> h: root.height / 1px - 1.5;
     Path {
@@ -218,20 +223,29 @@ export component WaitingFrame {
     }
 }
 
+// White bar of a running backup: a percentage, or a block that comes and goes during the search.
 export component ProgressBar inherits Rectangle {
     // From 0 to 1.
     in property <float> value;
+    in property <bool> searching;
     in property <string> text;
-    in property <string> action;
-    in property <string> label;
+    in property <bool> can-stop: true;
+    in property <bool> enabled: true;
     callback stop;
-    height: 88px;
+    property <bool> moving: root.searching && !Theme.reduced-motion;
     border-radius: 20px;
     background: Theme.surface;
     Rectangle {
         border-radius: 20px;
         clip: true;
-        Rectangle {
+        if root.searching: Rectangle {
+            // Goes back and forth in 4.8 s, slower at both ends.
+            property <float> phase: root.moving ? (1 - cos(360deg * mod(animation-tick(), 4.8s) / 4.8s)) / 2 : 0;
+            x: 0.7 * parent.width * self.phase;
+            width: 0.3 * parent.width;
+            background: Theme.progress;
+        }
+        if !root.searching: Rectangle {
             x: 0;
             width: parent.width * clamp(root.value, 0, 1);
             background: Theme.progress;
@@ -240,26 +254,191 @@ export component ProgressBar inherits Rectangle {
     HorizontalLayout {
         padding-left: 28px;
         padding-right: 20px;
+        spacing: 12px;
         Text {
             accessible-role: progress-indicator;
-            accessible-label: root.label;
-            accessible-value: floor(root.value * 100);
-            accessible-value-minimum: 0;
-            accessible-value-maximum: 100;
+            accessible-label: @tr("Progress");
+            accessible-value: root.text;
             text: root.text;
             font-family: Theme.font;
-            font-size: 40px;
+            font-size: root.searching ? 20px : 40px;
             font-weight: 800;
             color: Theme.text;
             vertical-alignment: center;
             horizontal-stretch: 1;
+            wrap: word-wrap;
         }
-        VerticalLayout {
+        if root.can-stop: VerticalLayout {
             alignment: center;
             SmallButton {
-                text: root.action;
+                text: @tr("Stop");
+                enabled: root.enabled;
                 clicked => { root.stop(); }
             }
         }
+    }
+}
+
+// Underlined text that acts as a button.
+export component LinkButton inherits Clickable {
+    in property <string> text;
+    radius: 8px;
+    height: 44px;
+    width: caption.preferred-width + 24px;
+    caption := Text {
+        text: root.text;
+        font-family: Theme.font;
+        font-size: 16px;
+        font-weight: 700;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: parent.height / 2 + 10px;
+        width: caption.preferred-width;
+        height: root.hovered ? 2px : 1px;
+        background: Theme.text;
+    }
+}
+
+export component RadioCard inherits Clickable {
+    in property <string> text;
+    in property <bool> checked;
+    label: root.text;
+    radius: 12px;
+    height: 48px;
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    Rectangle {
+        border-radius: 12px;
+        background: Theme.surface;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    border-width: root.checked ? 2px : 1px;
+                    border-color: Theme.text;
+                    if root.checked: Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: Theme.text;
+                    }
+                }
+            }
+            Text {
+                text: root.text;
+                font-family: Theme.font;
+                font-size: 16px;
+                font-weight: 700;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component Label inherits Text {
+    font-family: Theme.font;
+    font-size: 16px;
+    font-weight: 600;
+    color: Theme.text;
+    wrap: word-wrap;
+}
+
+export component Title inherits Label {
+    font-size: 28px;
+    font-weight: 800;
+    line-height-factor: 0.88;
+}
+
+// Centered text whose lines have similar lengths, so that no word ends up alone on the last one.
+export component BalancedText {
+    in property <string> text;
+    in property <length> font-size;
+    in property <int> font-weight: 600;
+    in property <color> color: Theme.text;
+    in property <float> line-height-factor: 1;
+
+    preferred-height: whole.preferred-height;
+    min-height: whole.preferred-height;
+    vertical-stretch: 0;
+    whole := Label {
+        visible: false;
+        accessible-role: none;
+        width: 100%;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        line-height-factor: root.line-height-factor;
+    }
+    at-55 := Label {
+        visible: false;
+        accessible-role: none;
+        width: 55%;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        line-height-factor: root.line-height-factor;
+    }
+    at-65 := Label {
+        visible: false;
+        accessible-role: none;
+        width: 65%;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        line-height-factor: root.line-height-factor;
+    }
+    at-75 := Label {
+        visible: false;
+        accessible-role: none;
+        width: 75%;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        line-height-factor: root.line-height-factor;
+    }
+    at-85 := Label {
+        visible: false;
+        accessible-role: none;
+        width: 85%;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        line-height-factor: root.line-height-factor;
+    }
+    at-93 := Label {
+        visible: false;
+        accessible-role: none;
+        width: 93%;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        line-height-factor: root.line-height-factor;
+    }
+    // The narrowest width that does not add a line.
+    Label {
+        x: (parent.width - self.width) / 2;
+        width: at-55.preferred-height <= whole.preferred-height ? at-55.width
+            : at-65.preferred-height <= whole.preferred-height ? at-65.width
+            : at-75.preferred-height <= whole.preferred-height ? at-75.width
+            : at-85.preferred-height <= whole.preferred-height ? at-85.width
+            : at-93.preferred-height <= whole.preferred-height ? at-93.width
+            : parent.width;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        line-height-factor: root.line-height-factor;
+        color: root.color;
+        horizontal-alignment: center;
+        accessible-live-region: polite;
     }
 }

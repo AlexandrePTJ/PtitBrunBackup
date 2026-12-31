@@ -1,23 +1,29 @@
-//! Draws the main states of the windows in both languages, without displaying anything.
+//! Draws the states of the window without displaying anything, to compare them with the mockups.
 //!
-//! `cargo run --example snapshots -- <folder>` writes PPM images to the folder.
+//! `cargo run --example snapshots -- <folder> [language] [group]` writes PPM images to the folder.
 
 use std::cell::RefCell;
 use std::error::Error;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use chrono::Local;
 use ptitbrun_backup::engine::config::{Config, Disk};
 use ptitbrun_backup::engine::state::State;
 use ptitbrun_backup::platform::fake::FakePlatform;
-use ptitbrun_backup::ui::{App, Dialog, Paths};
+use ptitbrun_backup::ui::{App, Command, MainWindow, Page, Paths, Theme};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, PlatformError, WindowAdapter};
 use slint::{ComponentHandle, Model, PhysicalSize, Rgb8Pixel};
+
+const NORMAL: (u32, u32) = (560, 520);
+const SMALL: (u32, u32) = (440, 440);
+const LARGE: (u32, u32) = (960, 720);
+const LONG_NAME: &str = "COMPTABILITE_DEVIS_ET_FACTURES_1";
 
 thread_local! {
     static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
@@ -33,16 +39,87 @@ impl Platform for Headless {
     }
 }
 
-fn draw(component: &impl ComponentHandle, size: (u32, u32), file: &Path) {
-    let _ = component.show();
-    component.window().set_size(PhysicalSize::new(size.0, size.1));
-    // Conditional elements are created on the first pass and laid out on the next ones.
+type Group = fn(&Path, &str);
+
+/// A folder with its own settings and disks, removed at the end.
+struct Scene {
+    dir: tempfile::TempDir,
+    out: PathBuf,
+    language: String,
+}
+
+impl Scene {
+    /// `disks` are authorized, with the age in days of their last backup.
+    fn new(out: &Path, language: &str, disks: &[(&str, i64)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = Self { dir, out: out.to_owned(), language: language.to_owned() };
+        for sub in ["pc/Documents", "pc/Pictures", "disks", "settings"] {
+            fs::create_dir_all(scene.path(sub)).unwrap();
+        }
+        let mut config = Config::default();
+        let mut state = State::default();
+        for (name, days) in disks {
+            config.disks.push(Disk { volume_id: (*name).into(), name: (*name).into() });
+            if *days >= 0 {
+                state.set_last_backup(name, Local::now() - chrono::Duration::days(*days));
+            }
+        }
+        if !disks.is_empty() {
+            config.add_folder(&scene.path("pc/Documents"), &[]).unwrap();
+            config.add_folder(&scene.path("pc/Pictures"), &[]).unwrap();
+            config.save(&scene.path("settings/config.toml")).unwrap();
+            state.save(&scene.path("settings/state.toml")).unwrap();
+        }
+        scene
+    }
+
+    fn path(&self, relative: &str) -> PathBuf {
+        self.dir.path().join(relative)
+    }
+
+    fn connect(&self, disk: &str) {
+        fs::create_dir(self.path("disks").join(disk)).unwrap();
+    }
+
+    fn start(&self) -> Rc<App> {
+        let platform =
+            FakePlatform { disks_dir: self.path("disks"), language: Some(self.language.clone()) };
+        let paths = Paths {
+            config: self.path("settings/config.toml"),
+            state: self.path("settings/state.toml"),
+        };
+        let quotes = self.path("pc/Documents/Quotes");
+        let picker = Box::new(move |_: &slint::Window, result: Sender<Option<PathBuf>>| {
+            result.send(Some(quotes.clone())).unwrap();
+        });
+        let app = App::new(Arc::new(platform), paths, picker).unwrap();
+        // The first list of disks arrives at once.
+        std::thread::sleep(Duration::from_millis(60));
+        app.tick();
+        app
+    }
+
+    fn draw(&self, app: &App, name: &str, size: (u32, u32)) {
+        draw(&app.main, size, &self.out.join(format!("{name}-{}.ppm", self.language)));
+    }
+
+    fn write_documents(&self, text: &str) {
+        for n in 0..60 {
+            fs::write(self.path(&format!("pc/Documents/{n}.txt")), text).unwrap();
+        }
+    }
+}
+
+fn draw(main: &MainWindow, size: (u32, u32), file: &Path) {
+    let _ = main.show();
+    main.window().set_size(PhysicalSize::new(size.0, size.1));
     std::thread::sleep(Duration::from_millis(20));
     slint::platform::update_timers_and_animations();
     WINDOWS.with_borrow(|list| {
-        let same = |w: &&Rc<MinimalSoftwareWindow>| std::ptr::eq(w.window(), component.window());
+        let same = |w: &&Rc<MinimalSoftwareWindow>| std::ptr::eq(w.window(), main.window());
         let window = list.iter().find(same).expect("window created by this platform");
         let mut pixels = vec![Rgb8Pixel::default(); (size.0 * size.1) as usize];
+        // Conditional elements are created on the first pass and laid out on the next ones.
         for _ in 0..3 {
             window.request_redraw();
             window.draw_if_needed(|renderer| {
@@ -55,103 +132,185 @@ fn draw(component: &impl ComponentHandle, size: (u32, u32), file: &Path) {
     });
 }
 
-fn wait(app: &App, condition: impl Fn(&App) -> bool) {
-    while !condition(app) {
-        std::thread::sleep(Duration::from_millis(5));
+fn wait(app: &App, what: &str, condition: impl Fn(&MainWindow) -> bool) {
+    let start = Instant::now();
+    while !condition(&app.main) {
+        assert!(start.elapsed() < Duration::from_secs(20), "timeout: {what}");
+        std::thread::sleep(Duration::from_millis(2));
         app.tick();
     }
 }
 
+fn back_up(app: &App) {
+    app.main.invoke_run(Command::BackUp);
+    wait(app, "the end of the backup", |main| !main.get_busy());
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let out = PathBuf::from(std::env::args().nth(1).ok_or("missing output folder")?);
+    let language = std::env::args().nth(2).unwrap_or("fr".into());
     slint::platform::set_platform(Box::new(Headless))?;
-    for language in ["en", "fr"] {
-        snapshots(&out, language)?;
+    // One group per run lets a script draw them at the same time.
+    let group = std::env::args().nth(3).unwrap_or_default();
+    let groups: [(&str, Group); 4] = [
+        ("waiting", waiting),
+        ("everyday", everyday),
+        ("problems", problems),
+        ("questions", questions),
+    ];
+    for (_, draw) in groups.iter().filter(|(name, _)| group.is_empty() || group == *name) {
+        draw(&out, &language);
     }
     Ok(())
 }
 
-fn snapshots(out: &Path, language: &str) -> Result<(), Box<dyn Error>> {
-    const MAIN: (u32, u32) = (560, 520);
-    const SETTINGS: (u32, u32) = (640, 640);
-    let file = |name: &str| out.join(format!("{name}-{language}.ppm"));
-    let dir = tempfile::tempdir()?;
-    let path = |name: &str| dir.path().join(name);
-    for sub in ["pc/Documents", "pc/Photos", "disks", "settings"] {
-        fs::create_dir_all(path(sub))?;
+fn waiting(out: &Path, language: &str) {
+    let both = [("MAISON", 6), ("BUREAU", 21)];
+    let scene = Scene::new(out, language, &both);
+    let app = scene.start();
+    scene.draw(&app, "G1", NORMAL);
+    app.main.global::<Theme>().invoke_force_dark(true);
+    scene.draw(&app, "G1-dark", NORMAL);
+    let scene = Scene::new(out, language, &[("MAISON", 21), ("BUREAU", 65)]);
+    scene.draw(&scene.start(), "G7", NORMAL);
+
+    scene_connected(out, language, &both[..1], "G2");
+    scene_connected(out, language, &both, "G3");
+    let four = [("MAISON", 6), ("BUREAU", 21), (LONG_NAME, 65), ("PHOTOS", -1)];
+    scene_connected(out, language, &four, "S1");
+    scene_connected(out, language, &[(LONG_NAME, 21)], "S2");
+
+    let scene = Scene::new(out, language, &[]);
+    scene.draw(&scene.start(), "H5", NORMAL);
+    fs::write(scene.path("settings/config.toml"), "damaged [").unwrap();
+    scene.draw(&scene.start(), "H6", NORMAL);
+    let scene = Scene::new(out, language, &both);
+    for disk in ["MAISON", "CLONE"] {
+        scene.connect(disk);
     }
-    let start = || {
-        let platform =
-            FakePlatform { disks_dir: path("disks"), language: Some(language.to_owned()) };
-        let paths =
-            Paths { config: path("settings/config.toml"), state: path("settings/state.toml") };
-        App::new(Arc::new(platform), paths, Box::new(|_, _| {}))
-    };
-    let connected = |count| {
-        move |app: &App| app.main.get_disks().iter().filter(|d| d.connected).count() == count
-    };
+    fs::write(scene.path("disks/CLONE/.volume-id"), "MAISON").unwrap();
+    scene.draw(&scene.start(), "H7", NORMAL);
+}
 
-    draw(&start()?.main, MAIN, &file("1-not-configured"));
-
-    let mut config = Config::default();
-    for name in ["BACKUP 1", "BACKUP 2"] {
-        config.disks.push(Disk { volume_id: name.into(), name: name.into() });
+fn scene_connected(out: &Path, language: &str, disks: &[(&str, i64)], name: &str) {
+    let scene = Scene::new(out, language, disks);
+    for (disk, _) in disks {
+        scene.connect(disk);
     }
-    config.add_folder(&path("pc/Documents"), &[]).unwrap();
-    config.add_folder(&path("pc/Photos"), &[]).unwrap();
-    config.save(&path("settings/config.toml"))?;
-    let mut state = State::default();
-    state.set_last_backup("BACKUP 1", Local::now() - chrono::Duration::days(6));
-    state.set_last_backup("BACKUP 2", Local::now() - chrono::Duration::days(21));
-    state.save(&path("settings/state.toml"))?;
+    let app = scene.start();
+    scene.draw(&app, name, NORMAL);
+    scene.draw(&app, &format!("{name}-small"), SMALL);
+    scene.draw(&app, &format!("{name}-large"), LARGE);
+    app.main.global::<Theme>().invoke_force_dark(true);
+    scene.draw(&app, &format!("{name}-dark"), NORMAL);
+}
 
-    let app = start()?;
-    draw(&app.main, MAIN, &file("2-no-disk"));
-    fs::create_dir(path("disks/BACKUP 1"))?;
-    wait(&app, connected(1));
-    draw(&app.main, MAIN, &file("3-one-disk"));
-    fs::create_dir(path("disks/BACKUP 2"))?;
-    wait(&app, connected(2));
-    draw(&app.main, MAIN, &file("4-two-disks"));
+fn everyday(out: &Path, language: &str) {
+    let scene = Scene::new(out, language, &[("MAISON", 6), ("BUREAU", 21)]);
+    scene.connect("MAISON");
+    let app = scene.start();
+    fs::write(scene.path("pc/Documents/a.txt"), "1").unwrap();
+    // Enough data to draw the window before the end.
+    fs::write(scene.path("pc/Documents/large.bin"), vec![1u8; 1500 << 20]).unwrap();
+    app.main.invoke_run(Command::BackUp);
+    scene.draw(&app, "G4", NORMAL);
+    wait(&app, "progress", |main| main.get_progress() > 0.1);
+    scene.draw(&app, "G5", NORMAL);
+    app.main.invoke_request_close();
+    scene.draw(&app, "Q3", NORMAL);
+    scene.draw(&app, "Q3-small", SMALL);
+    app.main.invoke_answer_stop(false);
+    wait(&app, "the end", |main| !main.get_busy());
+    fs::write(scene.path("pc/Documents/large.bin"), vec![2u8; 1000 << 20]).unwrap();
+    app.main.invoke_run(Command::BackUp);
+    wait(&app, "the copy", |main| main.get_progress() > 0.01);
+    app.main.invoke_stop();
+    app.main.invoke_answer_stop(true);
+    wait(&app, "the end", |main| !main.get_busy());
+    scene.draw(&app, "cancelled", NORMAL);
+    fs::remove_file(scene.path("pc/Documents/large.bin")).unwrap();
+    back_up(&app);
+    scene.draw(&app, "G6", NORMAL);
+    app.main.global::<Theme>().invoke_force_dark(true);
+    scene.draw(&app, "G6-dark", NORMAL);
+}
 
-    let write_all = |text: &str| {
-        (0..60).try_for_each(|n| fs::write(path(&format!("pc/Documents/{n}.txt")), text))
-    };
-    write_all("1")?;
-    app.main.invoke_back_up();
-    wait(&app, |app| !app.main.get_running());
-    draw(&app.main, MAIN, &file("5-success"));
+fn problems(out: &Path, language: &str) {
+    let disks = [("MAISON", 6), ("BUREAU", 21)];
+    let scene = Scene::new(out, language, &disks);
+    scene.connect("MAISON");
+    let app = scene.start();
+    // Takes no room on the PC.
+    let huge = scene.path("pc/Documents/huge.bin");
+    File::create(&huge).unwrap().set_len(422 << 30).unwrap();
+    back_up(&app);
+    scene.draw(&app, "H3", NORMAL);
+    fs::remove_file(&huge).unwrap();
 
-    write_all("22")?;
-    fs::remove_dir(path("pc/Photos"))?;
-    app.main.invoke_back_up();
-    wait(&app, |app| app.main.get_dialog() == Dialog::Massive);
-    draw(&app.main, MAIN, &file("6-massive"));
-    app.main.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
-    draw(&app.main, MAIN, &file("7-closing"));
+    fs::remove_dir_all(scene.path("pc/Pictures")).unwrap();
+    let long = "pc/Documents/Farm/School visits/School year 2026-2027/Nursery and primary";
+    fs::create_dir_all(scene.path(long)).unwrap();
+    fs::write(scene.path(long).join("Booking.txt"), "x").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let file = scene.path(long).join("Booking.txt");
+        fs::set_permissions(file, fs::Permissions::from_mode(0o000)).unwrap();
+        std::os::unix::fs::symlink("/", scene.path("pc/Documents/Shortcut")).unwrap();
+    }
+    back_up(&app);
+    scene.draw(&app, "H1", NORMAL);
+    scene.draw(&app, "H1-small", SMALL);
+    app.main.invoke_run(Command::SeeList);
+    scene.draw(&app, "L1", NORMAL);
+    scene.draw(&app, "L1-small", SMALL);
+    app.main.invoke_leave_list();
+    fs::remove_dir_all(scene.path("disks/MAISON")).unwrap();
+    app.main.invoke_run(Command::BackUp);
+    wait(&app, "the loss of the disk", |main| !main.get_busy());
+    wait(&app, "its disconnection", |main| main.get_buttons().row_count() == 0);
+    scene.draw(&app, "H2", NORMAL);
+    scene.draw(&app, "S3", SMALL);
+
+    let scene = Scene::new(out, language, &disks);
+    scene.connect("MAISON");
+    scene.connect("BUREAU");
+    // A file in place of the backup folder prevents writing.
+    fs::write(scene.path("disks/BUREAU/PtitBrunBackup"), "").unwrap();
+    let app = scene.start();
+    back_up(&app);
+    scene.draw(&app, "H4", NORMAL);
+    scene.draw(&app, "H4-small", SMALL);
+    app.main.global::<Theme>().invoke_force_dark(true);
+    scene.draw(&app, "H4-dark", NORMAL);
+}
+
+fn questions(out: &Path, language: &str) {
+    let scene = Scene::new(out, language, &[("MAISON", 6), ("BUREAU", 21)]);
+    scene.connect("MAISON");
+    scene.connect("PHOTOS");
+    let app = scene.start();
+    scene.write_documents("1");
+    fs::write(scene.path("pc/Pictures/a.png"), "1").unwrap();
+    back_up(&app);
+    scene.write_documents("22");
+    fs::remove_file(scene.path("pc/Pictures/a.png")).unwrap();
+    app.main.invoke_run(Command::BackUp);
+    wait(&app, "the question", |main| main.get_page() == Page::Question);
+    scene.draw(&app, "Q1", NORMAL);
+    scene.draw(&app, "Q1-small", SMALL);
+    app.main.invoke_answer(true);
+    scene.draw(&app, "Q2", NORMAL);
     app.main.invoke_answer(false);
-    app.main.invoke_answer(false);
-    wait(&app, |app| app.main.get_dialog() == Dialog::Massive);
-    app.main.invoke_answer(true);
-    wait(&app, |app| !app.main.get_running());
-    draw(&app.main, MAIN, &file("8-problems"));
-    app.main.invoke_show_details(1);
-    draw(&app.main, MAIN, &file("9-details"));
-    app.main.invoke_answer(true);
+    wait(&app, "the end", |main| main.get_page() == Page::State && !main.get_busy());
+    scene.draw(&app, "refused", NORMAL);
 
-    fs::write(path("pc/Documents/large.bin"), vec![1u8; 400 << 20])?;
-    app.main.invoke_back_up();
-    // The first disk still has the changes refused above.
-    wait(&app, |app| app.main.get_dialog() == Dialog::Massive);
-    app.main.invoke_answer(true);
-    wait(&app, |app| app.main.get_progress_known() && app.main.get_progress() > 0.3);
-    draw(&app.main, MAIN, &file("10-running"));
-    wait(&app, |app| !app.main.get_running());
-
-    fs::create_dir(path("disks/USB STICK"))?;
-    app.main.invoke_configure();
-    wait(&app, |app| app.settings.get_disks().row_count() == 3);
-    app.settings.invoke_remove_folder(1);
-    draw(&app.settings, SETTINGS, &file("11-settings"));
-    Ok(())
+    fs::create_dir(scene.path("pc/Documents/Quotes")).unwrap();
+    app.main.invoke_run(Command::OpenSettings);
+    app.main.invoke_add_folder();
+    app.tick();
+    scene.draw(&app, "R1", (560, 1048));
+    scene.draw(&app, "R1-small", SMALL);
+    app.main.global::<Theme>().invoke_force_dark(true);
+    scene.draw(&app, "R1-dark", NORMAL);
 }

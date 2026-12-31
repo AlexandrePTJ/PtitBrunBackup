@@ -1,0 +1,37 @@
+export enum Command {
+    back-up,
+    see-list,
+    open-settings,
+    close,
+}
+
+export struct ActionButton {
+    text: string,
+    command: Command,
+    secondary: bool,
+}
+
+export enum CardIcon {
+    box,
+    success,
+    warning,
+}
+
+// A disk and its situation.
+export struct Card {
+    icon: CardIcon,
+    name: string,
+    detail: string,
+}
+
+// Either a reason with its advice, or an item with its location.
+export struct ListRow {
+    is-reason: bool,
+    name: string,
+    detail: string,
+}
+
+export struct SettingsRow {
+    name: string,
+    detail: string,
+}

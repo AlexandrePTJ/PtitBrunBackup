@@ -16,11 +16,11 @@ use slint::{
     TimerMode, VecModel, Window,
 };
 
+use super::screen::{self, End, Situation};
 use super::worker::{Backup, Message};
-use super::{ConfigDisk, ConfigWindow, Dialog, DiskRow, MainWindow, ResultRow, Texts, texts};
+use super::{Command, MainWindow, Page, SettingsRow, Texts, texts};
 use crate::engine::config::{Config, Disk, FolderRejection, LanguageChoice, Unreadable};
 use crate::engine::fsutil::is_within;
-use crate::engine::report::DiskReport;
 use crate::engine::run::{Event, MassiveChange};
 use crate::engine::state::State;
 use crate::platform::{DiskStatus, Language, Platform, Volume, disk_status};
@@ -39,7 +39,6 @@ pub struct Paths {
 
 pub struct App {
     pub main: MainWindow,
-    pub settings: ConfigWindow,
     platform: Arc<dyn Platform>,
     paths: Paths,
     picker: FolderPicker,
@@ -55,10 +54,9 @@ struct Data {
     volumes: Vec<Volume>,
     draft: Option<Draft>,
     running: Option<Running>,
-    results: Vec<DiskReport>,
-    crashed: bool,
-    /// Index of the result whose details are shown.
-    details: Option<usize>,
+    /// How the last backup ended, until the user acts or a disk is connected.
+    end: Option<End>,
+    list_shown: bool,
 }
 
 /// Settings being edited.
@@ -70,24 +68,36 @@ struct Draft {
 
 enum Notice {
     Folder(PathBuf, FolderRejection),
-    DiskHasFolder { disk: String, folder: PathBuf },
+    DiskHasFolder { disk: Volume, folder: PathBuf },
     SaveFailed,
 }
 
 struct Running {
     backup: Backup,
-    phase: Phase,
+    /// Names of the disks of this backup.
+    disks: Vec<String>,
+    /// Names of those on which writing has started. The last one is being written.
+    started: Vec<String>,
     progress: f32,
-    question: Option<(String, Vec<MassiveChange>)>,
-    /// The user tried to close the window and must confirm.
-    closing: bool,
-    /// The user confirmed: the application ends as soon as the backup has stopped.
-    quitting: bool,
+    question: Option<Question>,
+    /// The user asked to stop, and must confirm.
+    stop_asked: Option<Stop>,
+    /// The user confirmed. The backup ends as soon as it can.
+    stopping: Option<Stop>,
 }
 
-enum Phase {
-    Analyzing,
-    Copying(String),
+/// Unusual changes on a disk, asked one folder after the other.
+struct Question {
+    disk: String,
+    changes: Vec<MassiveChange>,
+    current: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stop {
+    /// The window stays open.
+    Backup,
+    Application,
 }
 
 impl App {
@@ -104,20 +114,17 @@ impl App {
             volumes: Vec::new(),
             draft: None,
             running: None,
-            results: Vec::new(),
-            crashed: false,
-            details: None,
+            end: None,
+            list_shown: false,
         };
         let app = Rc::new(Self {
             main: MainWindow::new()?,
-            settings: ConfigWindow::new()?,
             volumes: poll_disks(platform.clone()),
             platform,
             paths,
             picker,
             data: RefCell::new(data),
         });
-        app.settings.set_version(env!("CARGO_PKG_VERSION").into());
         app.connect();
         app.apply_language();
         app.refresh();
@@ -149,30 +156,29 @@ impl App {
                 });
             };
         }
-        on!(main.on_back_up, |app| app.start_backup());
-        on!(main.on_configure, |app| app.open_settings());
+        on!(main.on_run, |app, command| app.run_command(command));
+        on!(main.on_stop, |app| app.ask_to_stop(Stop::Backup));
         on!(main.on_answer, |app, accepted| app.answer(accepted));
-        on!(main.on_show_details, |app, index| {
-            app.data.borrow_mut().details = usize::try_from(index).ok()
-        });
-        on!(settings.on_add_folder, |app| app.pick_folder());
-        on!(settings.on_remove_folder, |app, index| app.remove_folder(index as usize));
-        on!(settings.on_toggle_disk, |app, index| app.toggle_disk(index as usize));
-        on!(settings.on_language_selected, |app, index| app.select_language(index));
-        on!(settings.on_save, |app| app.save_settings());
-        on!(settings.on_cancel, |app| app.close_settings());
+        on!(main.on_answer_stop, |app, accepted| app.answer_stop(accepted));
+        on!(main.on_leave_list, |app| app.data.borrow_mut().list_shown = false);
+        on!(main.on_add_folder, |app| app.pick_folder());
+        on!(main.on_remove_folder, |app, index| app.remove_folder(index as usize));
+        on!(main.on_add_disk, |app, index| app.add_disk(index as usize));
+        on!(main.on_remove_disk, |app, index| app.remove_disk(index as usize));
+        on!(main.on_select_language, |app, index| app.select_language(index));
+        on!(main.on_save, |app| app.save_settings());
+        on!(main.on_cancel, |app| app.data.borrow_mut().draft = None);
+        on!(main.on_request_close, |app| app.close());
 
         let weak = Rc::downgrade(self);
         self.main.window().on_close_requested(move || {
-            weak.upgrade().map_or(CloseRequestResponse::HideWindow, |app| app.request_close())
-        });
-        let weak = Rc::downgrade(self);
-        self.settings.window().on_close_requested(move || {
-            if let Some(app) = weak.upgrade() {
-                app.close_settings();
-                app.refresh();
+            let Some(app) = weak.upgrade() else { return CloseRequestResponse::HideWindow };
+            if app.data.borrow().running.is_none() {
+                return CloseRequestResponse::HideWindow;
             }
-            CloseRequestResponse::HideWindow
+            app.close();
+            app.refresh();
+            CloseRequestResponse::KeepWindowShown
         });
     }
 
@@ -181,13 +187,24 @@ impl App {
         let mut changed = false;
         if let Some(volumes) = self.volumes.try_iter().last() {
             let mut data = self.data.borrow_mut();
-            changed |= data.volumes != volumes;
-            data.volumes = volumes;
+            if data.volumes != volumes {
+                changed = true;
+                data.update_volumes(volumes);
+            }
         }
         changed |= self.receive_picked_folder();
         changed |= self.receive_backup_messages();
         if changed {
             self.refresh();
+        }
+    }
+
+    fn run_command(&self, command: Command) {
+        match command {
+            Command::BackUp => self.start_backup(),
+            Command::SeeList => self.data.borrow_mut().list_shown = true,
+            Command::OpenSettings => self.open_settings(),
+            Command::Close => self.close(),
         }
     }
 
@@ -201,16 +218,16 @@ impl App {
         if data.running.is_some() || disks.is_empty() {
             return;
         }
-        data.results.clear();
-        data.crashed = false;
         data.running = Some(Running {
+            disks: disks.iter().map(|d| d.name.clone()).collect(),
             backup: Backup::start(self.platform.clone(), config, disks),
-            phase: Phase::Analyzing,
+            started: Vec::new(),
             progress: 0.0,
             question: None,
-            closing: false,
-            quitting: false,
+            stop_asked: None,
+            stopping: None,
         });
+        data.forget_end();
     }
 
     fn receive_backup_messages(&self) -> bool {
@@ -224,14 +241,14 @@ impl App {
                 Err(TryRecvError::Disconnected) => None,
                 Ok(Message::Finished(reports)) => Some(reports),
                 Ok(Message::Confirm { disk, changes }) => {
-                    running.question = Some((disk, changes));
+                    running.question = Some(Question { disk, changes, current: 0 });
                     changed = true;
                     continue;
                 }
                 Ok(Message::Event(event)) => {
                     match event {
-                        Event::Analyzing => running.phase = Phase::Analyzing,
-                        Event::DiskStarted { name } => running.phase = Phase::Copying(name),
+                        Event::Analyzing => {}
+                        Event::DiskStarted { name } => running.started.push(name),
                         Event::Progress { done, total } => {
                             running.progress =
                                 if total == 0 { 1.0 } else { (done as f64 / total as f64) as f32 };
@@ -246,55 +263,60 @@ impl App {
                     continue;
                 }
             };
-            let quitting = running.quitting;
+            let quitting = running.stopping == Some(Stop::Application);
+            let started = std::mem::take(&mut running.started);
             data.running = None;
-            data.crashed = finished.is_none();
-            data.results = finished.unwrap_or_default();
+            data.end = Some(match finished {
+                Some(reports) => End::Reports { reports, started },
+                None => End::Crashed,
+            });
             if quitting {
-                let _ = self.settings.hide();
                 let _ = self.main.hide();
             }
             return true;
         }
     }
 
-    fn request_close(&self) -> CloseRequestResponse {
-        let is_running = match &mut self.data.borrow_mut().running {
-            Some(running) => {
-                running.closing = !running.quitting;
-                true
-            }
-            None => false,
-        };
-        if is_running {
-            self.refresh();
-            return CloseRequestResponse::KeepWindowShown;
+    /// Closes the window, after a question if a backup is running.
+    fn close(&self) {
+        if self.data.borrow().running.is_some() {
+            self.ask_to_stop(Stop::Application);
+        } else {
+            let _ = self.main.hide();
         }
-        let _ = self.settings.hide();
-        CloseRequestResponse::HideWindow
     }
 
-    /// Answer to the dialog currently shown, see [`Data::dialog`].
-    fn answer(&self, accepted: bool) {
-        let mut data = self.data.borrow_mut();
-        match data.dialog() {
-            Dialog::None => {}
-            Dialog::Details => data.details = None,
-            Dialog::Closing => {
-                if let Some(running) = &mut data.running {
-                    running.closing = false;
-                    if accepted {
-                        running.quitting = true;
-                        running.question = None;
-                        running.backup.cancel();
-                    }
-                }
+    fn ask_to_stop(&self, stop: Stop) {
+        if let Some(running) = &mut self.data.borrow_mut().running {
+            match &mut running.stopping {
+                // Already confirmed: closing now only adds the end of the application.
+                Some(stopping) if stop == Stop::Application => *stopping = stop,
+                Some(_) => {}
+                None => running.stop_asked = Some(stop),
             }
-            Dialog::Massive => {
-                if let Some(running) = &mut data.running {
-                    running.question = None;
-                    running.backup.answer(accepted);
-                }
+        }
+    }
+
+    fn answer_stop(&self, accepted: bool) {
+        if let Some(running) = &mut self.data.borrow_mut().running
+            && let Some(stop) = running.stop_asked.take()
+            && accepted
+        {
+            running.stopping = Some(stop);
+            running.question = None;
+            running.backup.cancel();
+        }
+    }
+
+    /// The engine expects one answer per disk: yes only if every folder is accepted.
+    fn answer(&self, accepted: bool) {
+        if let Some(running) = &mut self.data.borrow_mut().running
+            && let Some(question) = &mut running.question
+        {
+            question.current += 1;
+            if !accepted || question.current == question.changes.len() {
+                running.question = None;
+                running.backup.answer(accepted);
             }
         }
     }
@@ -311,19 +333,7 @@ impl App {
             Err(Unreadable) => Config { language: data.language, ..Config::default() },
         };
         data.draft = Some(Draft { config, notice: None, picked: None });
-        let language = data.language;
-        drop(data);
-        self.settings.set_language(match language {
-            LanguageChoice::Auto => 0,
-            LanguageChoice::En => 1,
-            LanguageChoice::Fr => 2,
-        });
-        let _ = self.settings.show();
-    }
-
-    fn close_settings(&self) {
-        self.data.borrow_mut().draft = None;
-        let _ = self.settings.hide();
+        data.list_shown = false;
     }
 
     fn save_settings(&self) {
@@ -339,9 +349,8 @@ impl App {
             return;
         }
         data.config = Ok(config);
-        data.results.clear();
-        drop(data);
-        self.close_settings();
+        data.draft = None;
+        data.forget_end();
     }
 
     fn pick_folder(&self) {
@@ -351,7 +360,7 @@ impl App {
             let (sender, receiver) = channel();
             draft.picked = Some(receiver);
             draft.notice = None;
-            (self.picker)(self.settings.window(), sender);
+            (self.picker)(self.main.window(), sender);
         }
     }
 
@@ -388,29 +397,34 @@ impl App {
         }
     }
 
-    /// The list shows the authorized disks, then the other connected ones.
-    fn toggle_disk(&self, index: usize) {
+    fn remove_disk(&self, index: usize) {
+        if let Some(draft) = &mut self.data.borrow_mut().draft {
+            draft.notice = None;
+            if index < draft.config.disks.len() {
+                draft.config.disks.remove(index);
+            }
+        }
+    }
+
+    /// `index` is the position among the connected disks that are not authorized.
+    fn add_disk(&self, index: usize) {
         let mut data = self.data.borrow_mut();
         let data = &mut *data;
         let Some(draft) = &mut data.draft else { return };
         draft.notice = None;
-        let disks = &mut draft.config.disks;
-        if index < disks.len() {
-            disks.remove(index);
-            return;
-        }
-        let others = unauthorized(disks, &data.volumes);
-        let Some(volume) = others.get(index - disks.len()) else { return };
+        let others = unauthorized(&draft.config.disks, &data.volumes);
+        let Some(volume) = others.get(index) else { return };
         match draft.config.folders.iter().find(|f| is_within(&f.source, &volume.root)) {
             Some(folder) => {
                 draft.notice = Some(Notice::DiskHasFolder {
-                    disk: volume.letter.clone(),
+                    disk: (*volume).clone(),
                     folder: folder.source.clone(),
                 });
             }
-            None => {
-                disks.push(Disk { volume_id: volume.id.clone(), name: volume.name.clone() });
-            }
+            None => draft
+                .config
+                .disks
+                .push(Disk { volume_id: volume.id.clone(), name: volume.name.clone() }),
         }
     }
 
@@ -452,170 +466,175 @@ impl App {
 
     fn refresh(&self) {
         let data = self.data.borrow();
-        self.refresh_main(&data);
-        if data.draft.is_some() {
-            self.refresh_settings(&data);
-        }
-    }
-
-    fn refresh_main(&self, data: &Data) {
         let main = &self.main;
         let texts = main.global::<Texts>();
-        let now = Local::now();
-        let no_disks = Vec::new();
-        let disks = data.config.as_ref().map_or(&no_disks, |c| &c.disks);
-        let age = |disk: &Disk| texts::age(&texts, data.state.last_backup(&disk.volume_id), now);
-
-        let rows = disks.iter().map(|disk| {
-            let status = disk_status(disk, &data.volumes);
-            let (name, detail) = match &status {
-                DiskStatus::Connected(volume) => (
-                    volume_label(&texts, volume),
-                    texts.invoke_free_space(texts::size(&texts, volume.free_bytes)),
-                ),
-                DiskStatus::NotConnected => {
-                    (disk_name(&texts, &disk.name), texts.invoke_not_connected())
-                }
-                DiskStatus::Duplicate => {
-                    (disk_name(&texts, &disk.name), texts.invoke_duplicate_disk())
-                }
-            };
-            DiskRow {
-                name,
-                detail,
-                age: texts.invoke_last_backup(age(disk)),
-                connected: matches!(status, DiskStatus::Connected(_)),
-            }
-        });
-        update_model(&main.get_disks(), rows.collect(), |model| main.set_disks(model));
-
-        let connected = match &data.config {
-            Ok(config) => connected_disks(config, &data.volumes),
-            Err(Unreadable) => Vec::new(),
-        };
-        let has_folders = data.config.as_ref().is_ok_and(|c| !c.folders.is_empty());
-        let is_running = data.running.is_some();
-        main.set_running(is_running);
-        main.set_can_configure(!is_running && data.draft.is_none());
-        main.set_can_back_up(
-            !is_running && data.draft.is_none() && has_folders && !connected.is_empty(),
-        );
-        main.set_message(match &data.running {
-            Some(running) if running.quitting => texts.invoke_stopping(),
-            Some(Running { phase: Phase::Copying(disk), .. }) => {
-                texts.invoke_copying(disk_name(&texts, disk))
-            }
-            Some(Running { phase: Phase::Analyzing, .. }) => texts.invoke_analyzing(),
-            None if data.config.is_err() => texts.invoke_settings_unreadable(),
-            None if !has_folders || disks.is_empty() => texts.invoke_not_configured(),
-            None if data.crashed => texts.invoke_crashed(),
-            None if connected.is_empty() => {
-                let names: Vec<SharedString> =
-                    disks.iter().map(|d| disk_name(&texts, &d.name)).collect();
-                texts.invoke_connect_disk(names.join(", ").into())
-            }
-            None if !data.results.is_empty() => SharedString::new(),
-            None => texts.invoke_ready(),
-        });
-        if let Some(running) = &data.running {
-            main.set_progress(running.progress);
-            main.set_progress_known(matches!(running.phase, Phase::Copying(_)));
-        }
-
-        let results = data.results.iter().map(|report| {
-            let (outcome, text) = texts::summary(&texts, report);
-            ResultRow {
-                disk: disk_name(&texts, &report.name),
-                text,
-                outcome,
-                has_details: !texts::details(&texts, report).is_empty(),
-            }
-        });
-        update_model(&main.get_results(), results.collect(), |model| main.set_results(model));
-
-        let reminders = disks.iter().filter(|disk| {
-            !data.results.is_empty()
-                && data.results.iter().all(|r| r.volume_id != disk.volume_id)
-                && disk_status(disk, &data.volumes) == DiskStatus::NotConnected
-        });
-        let reminders =
-            reminders.map(|d| texts.invoke_other_disk(disk_name(&texts, &d.name), age(d)));
-        update_model(&main.get_reminders(), reminders.collect(), |m| main.set_reminders(m));
-
-        self.refresh_dialog(data, &texts);
+        self.refresh_state(&data, &texts);
+        self.refresh_question(&data, &texts);
+        self.refresh_list(&data, &texts);
+        self.refresh_settings(&data, &texts);
+        main.set_can_open_settings(data.running.is_none() && data.draft.is_none());
+        main.set_page(data.page());
     }
 
-    fn refresh_dialog(&self, data: &Data, texts: &Texts) {
+    fn refresh_state(&self, data: &Data, texts: &Texts) {
         let main = &self.main;
-        let dialog = data.dialog();
-        let mut lines = Vec::new();
-        if dialog == Dialog::Massive
-            && let Some((disk, changes)) = data.running.as_ref().and_then(|r| r.question.as_ref())
-        {
-            main.set_dialog_title(texts.invoke_massive_title(disk_name(texts, disk)));
-            main.set_dialog_question(texts.invoke_massive_question());
-            lines = changes.iter().map(|change| texts::massive_change(texts, change)).collect();
-        }
-        if dialog == Dialog::Details
-            && let Some(report) = data.details.and_then(|index| data.results.get(index))
-        {
-            main.set_dialog_title(disk_name(texts, &report.name));
-            lines = texts::details(texts, report);
-        }
-        update_model(&main.get_dialog_lines(), lines, |model| main.set_dialog_lines(model));
-        main.set_dialog(dialog);
+        let now = Local::now();
+        let shown = screen::screen(&Situation {
+            config: data.config.as_ref().ok(),
+            volumes: &data.volumes,
+            state: &data.state,
+            running: data.running.as_ref().map(Running::phase),
+            end: data.end.as_ref(),
+            now,
+        });
+        let view = texts::state_view(texts, &shown, now);
+        main.set_state_title(view.title);
+        main.set_state_sentence(view.sentence);
+        main.set_picture(view.picture);
+        update_model(&main.get_cards(), view.cards, |model| main.set_cards(model));
+        main.set_two_columns(view.two_columns);
+        update_model(&main.get_buttons(), view.buttons, |model| main.set_buttons(model));
+        main.set_waiting(view.waiting);
+        main.set_busy(view.busy);
+        main.set_searching(view.searching);
+        main.set_can_stop(view.can_stop);
+        main.set_progress(view.progress);
+        main.set_progress_text(view.progress_text);
     }
 
-    fn refresh_settings(&self, data: &Data) {
-        let Some(draft) = &data.draft else { return };
-        let window = &self.settings;
-        let texts = window.global::<Texts>();
-        let folders =
-            draft.config.folders.iter().map(|f| f.source.to_string_lossy().as_ref().into());
-        update_model(&window.get_folders(), folders.collect(), |m| window.set_folders(m));
-
-        let connected = |volume: &Volume, authorized| ConfigDisk {
-            name: volume_label(&texts, volume),
-            detail: texts.invoke_free_space(texts::size(&texts, volume.free_bytes)),
-            authorized,
-        };
-        let without_volume = |disk: &Disk, detail| ConfigDisk {
-            name: disk_name(&texts, &disk.name),
-            detail,
-            authorized: true,
-        };
-        let authorized =
-            draft.config.disks.iter().map(|disk| match disk_status(disk, &data.volumes) {
-                DiskStatus::Connected(volume) => connected(&volume, true),
-                DiskStatus::NotConnected => without_volume(disk, texts.invoke_not_connected()),
-                DiskStatus::Duplicate => without_volume(disk, texts.invoke_duplicate_disk()),
+    fn refresh_question(&self, data: &Data, texts: &Texts) {
+        let main = &self.main;
+        let stop = data.running.as_ref().and_then(|r| r.stop_asked.map(|stop| (r, stop)));
+        if let Some((running, stop)) = stop {
+            let progress = || texts::percentage(texts, running.progress);
+            main.set_stop_sentence(match stop {
+                _ if running.started.is_empty() => texts.invoke_stop_early(),
+                Stop::Backup => texts.invoke_stop_at(progress()),
+                Stop::Application => texts.invoke_close_at(progress()),
             });
-        let others = unauthorized(&draft.config.disks, &data.volumes);
-        let rows = authorized.chain(others.into_iter().map(|volume| connected(volume, false)));
-        update_model(&window.get_disks(), rows.collect(), |model| window.set_disks(model));
+            main.set_stop_closes(stop == Stop::Application);
+        }
+        main.set_stop_asked(stop.is_some());
 
-        window.set_picking(draft.picked.is_some());
-        window.set_message(match &draft.notice {
-            Some(Notice::Folder(folder, rejection)) => texts::rejection(&texts, folder, rejection),
-            Some(Notice::DiskHasFolder { disk, folder }) => {
-                texts.invoke_disk_has_folder(disk.into(), folder.to_string_lossy().as_ref().into())
-            }
-            Some(Notice::SaveFailed) => texts.invoke_save_failed(),
-            None if data.config.is_err() => texts.invoke_replacing_damaged(),
-            None => SharedString::new(),
+        if let Some(question) = data.running.as_ref().and_then(|r| r.question.as_ref())
+            && let Some(change) = question.changes.get(question.current)
+        {
+            let view = texts::question_view(texts, &question.disk, change);
+            main.set_question_title(view.title);
+            main.set_question_sentence(view.sentence);
+            main.set_question_normal(view.normal);
+            main.set_question_share(view.share);
+        }
+    }
+
+    fn refresh_list(&self, data: &Data, texts: &Texts) {
+        let main = &self.main;
+        if !data.list_shown {
+            return;
+        }
+        let Some(End::Reports { reports, .. }) = &data.end else { return };
+        let view = texts::list_view(texts, reports);
+        main.set_list_title(view.title);
+        main.set_list_sentence(view.sentence);
+        update_model(&main.get_list_rows(), view.rows, |model| main.set_list_rows(model));
+        let can_back_up =
+            data.config.as_ref().is_ok_and(|c| !connected_disks(c, &data.volumes).is_empty());
+        main.set_list_can_back_up(can_back_up);
+    }
+
+    fn refresh_settings(&self, data: &Data, texts: &Texts) {
+        let Some(draft) = &data.draft else { return };
+        let main = &self.main;
+        let folders = draft.config.folders.iter().map(|folder| SettingsRow {
+            name: texts::folder_name(&folder.source),
+            detail: folder.source.to_string_lossy().as_ref().into(),
         });
+        update_model(&main.get_folders(), folders.collect(), |m| main.set_folders(m));
+
+        let without_volume =
+            |disk: &Disk, detail| SettingsRow { name: texts::disk_name(texts, &disk.name), detail };
+        let free = |volume: &Volume| texts::size(texts, volume.free_bytes);
+        let disks = draft.config.disks.iter().map(|disk| match disk_status(disk, &data.volumes) {
+            DiskStatus::Connected(volume) => SettingsRow {
+                name: texts::volume_label(texts, &volume),
+                detail: texts.invoke_connected(free(&volume)),
+            },
+            DiskStatus::NotConnected => without_volume(disk, texts.invoke_not_connected()),
+            DiskStatus::Duplicate => without_volume(disk, texts.invoke_duplicate()),
+        });
+        update_model(&main.get_disks(), disks.collect(), |model| main.set_disks(model));
+        let others = unauthorized(&draft.config.disks, &data.volumes);
+        let others = others.into_iter().map(|volume| SettingsRow {
+            name: texts::volume_label(texts, volume),
+            detail: texts.invoke_free_space(free(volume)),
+        });
+        update_model(&main.get_other_disks(), others.collect(), |m| main.set_other_disks(m));
+
+        main.set_picking(draft.picked.is_some());
+        main.set_language(match data.language {
+            LanguageChoice::Auto => 0,
+            LanguageChoice::En => 1,
+            LanguageChoice::Fr => 2,
+        });
+        let (mut folder_notice, mut disk_notice, mut notice) = Default::default();
+        match &draft.notice {
+            Some(Notice::Folder(folder, rejection)) => {
+                folder_notice = texts::rejection(texts, folder, rejection);
+            }
+            Some(Notice::DiskHasFolder { disk, folder }) => {
+                disk_notice = texts.invoke_disk_has_folder(
+                    texts::volume_label(texts, disk),
+                    texts::folder_name(folder),
+                );
+            }
+            Some(Notice::SaveFailed) => notice = texts.invoke_save_failed(),
+            None if data.config.is_err() => notice = texts.invoke_replacing_damaged(),
+            None => notice = SharedString::new(),
+        }
+        main.set_folder_notice(folder_notice);
+        main.set_disk_notice(disk_notice);
+        main.set_notice(notice);
+    }
+}
+
+impl Running {
+    fn phase(&self) -> screen::Running<'_> {
+        match self.started.last() {
+            _ if self.stopping.is_some() => screen::Running::Stopping,
+            Some(disk) => screen::Running::Copying { disk, progress: self.progress },
+            None => screen::Running::Searching(&self.disks),
+        }
     }
 }
 
 impl Data {
-    /// The dialog to show. Closing comes first, because it makes the others pointless.
-    fn dialog(&self) -> Dialog {
+    fn page(&self) -> Page {
         match &self.running {
-            Some(running) if running.closing => Dialog::Closing,
-            Some(running) if running.question.is_some() => Dialog::Massive,
-            None if self.details.is_some_and(|index| index < self.results.len()) => Dialog::Details,
-            _ => Dialog::None,
+            Some(running) if running.question.is_some() => Page::Question,
+            Some(_) => Page::State,
+            None if self.draft.is_some() => Page::Settings,
+            None if self.list_shown => Page::List,
+            None => Page::State,
         }
+    }
+
+    /// A disk that has just been connected matters more than the previous result.
+    fn update_volumes(&mut self, volumes: Vec<Volume>) {
+        if let Ok(config) = &self.config {
+            let is_new = |disk: &Disk| {
+                disk_status(disk, &self.volumes) == DiskStatus::NotConnected
+                    && disk_status(disk, &volumes) != DiskStatus::NotConnected
+            };
+            if self.running.is_none() && config.disks.iter().any(is_new) {
+                self.forget_end();
+            }
+        }
+        self.volumes = volumes;
+    }
+
+    fn forget_end(&mut self) {
+        self.end = None;
+        self.list_shown = false;
     }
 
     fn set_notice(&mut self, notice: Notice) {
@@ -643,14 +662,6 @@ fn connected_disks(config: &Config, volumes: &[Volume]) -> Vec<Disk> {
 
 fn unauthorized<'a>(disks: &[Disk], volumes: &'a [Volume]) -> Vec<&'a Volume> {
     volumes.iter().filter(|v| disks.iter().all(|d| d.volume_id != v.id)).collect()
-}
-
-fn disk_name(texts: &Texts, name: &str) -> SharedString {
-    if name.is_empty() { texts.invoke_unnamed_disk() } else { name.into() }
-}
-
-fn volume_label(texts: &Texts, volume: &Volume) -> SharedString {
-    slint::format!("{} ({})", disk_name(texts, &volume.name), volume.letter)
 }
 
 /// Replaces a list only if it changed, to keep the scroll position and the focus.

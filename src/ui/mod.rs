@@ -1,6 +1,7 @@
-//! Windows of the application, and the link between them, the engine and the disks.
+//! Window of the application, and the link between it, the engine and the disks.
 
 mod app;
+mod screen;
 mod texts;
 mod worker;
 
@@ -11,6 +12,6 @@ mod generated {
 
 pub use app::{App, FolderPicker, Paths};
 pub use generated::{
-    ConfigDisk, ConfigWindow, Dialog, DiskRow, MainWindow, Outcome, PrototypeWindow, ResultRow,
-    Texts, Theme,
+    ActionButton, Card, CardIcon, Command, ListRow, MainWindow, Page, Picture, SettingsRow, Texts,
+    Theme,
 };

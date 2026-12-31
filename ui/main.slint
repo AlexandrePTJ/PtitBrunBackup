@@ -1,291 +1,690 @@
-import { Button, Palette, ProgressIndicator, ScrollView, VerticalBox } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { BalancedText, BigButton, Label, LinkButton, ProgressBar, RadioCard, SmallButton, Title, TitleBar, WaitingFrame } from "controls.slint";
+import { Picture, Scene } from "scenes.slint";
+import { Theme } from "theme.slint";
+import { ActionButton, Card, CardIcon, Command, ListRow, SettingsRow } from "types.slint";
 
-export struct DiskRow {
-    name: string,
-    detail: string,
-    age: string,
-    connected: bool,
+export enum Page {
+    state,
+    question,
+    list,
+    settings,
 }
 
-export enum Outcome { success, warning, failure }
-
-export struct ResultRow {
-    disk: string,
-    text: string,
-    outcome: Outcome,
-    has-details: bool,
-}
-
-export enum Dialog { none, massive, closing, details }
-
-component Dot inherits Rectangle {
-    width: 12px;
-    height: 12px;
-    border-radius: 6px;
-}
-
-component DialogBox inherits Rectangle {
-    in property <string> title;
-    background: #00000080;
-    // Blocks the content behind.
-    TouchArea { }
-    Rectangle {
-        width: parent.width - 48px;
-        height: min(parent.height - 48px, box.preferred-height);
-        background: Palette.background;
-        border-radius: 8px;
-        box := VerticalBox {
-            padding: 20px;
-            spacing: 14px;
-            Text {
-                text: root.title;
-                font-size: 18px;
-                font-weight: 600;
-                wrap: word-wrap;
+component CardView inherits Rectangle {
+    in property <Card> card;
+    border-radius: 12px;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: root.card.icon == CardIcon.box ? 40px : 26px;
+                height: root.card.icon == CardIcon.box ? 32px : 26px;
+                source: root.card.icon == CardIcon.box ? @image-url("images/box.svg")
+                    : root.card.icon == CardIcon.success ? (Theme.dark ? @image-url("images/success-dark.svg") : @image-url("images/success.svg"))
+                    : (Theme.dark ? @image-url("images/warning-dark.svg") : @image-url("images/warning.svg"));
             }
-            @children
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                min-width: 0;
+                text: root.card.name;
+                font-weight: 800;
+            }
+            Label {
+                min-width: 0;
+                text: root.card.detail;
+                font-size: root.card.icon == CardIcon.box ? 14px : 16px;
+                color: root.card.icon == CardIcon.box ? Theme.secondary-text : Theme.text;
+            }
+        }
+    }
+}
+
+// Title, sentence, illustration, disks and action. Only the illustration gives up space; without
+// it, the middle scrolls.
+component StatePage {
+    in property <string> title;
+    in property <string> sentence;
+    in property <Picture> picture;
+    in property <[Card]> cards;
+    in property <bool> two-columns;
+    in property <[ActionButton]> buttons;
+    in property <string> waiting;
+    in property <bool> busy;
+    in property <bool> searching;
+    in property <bool> can-stop;
+    in property <float> progress;
+    in property <string> progress-text;
+    in property <bool> enabled: true;
+    callback run(Command);
+    callback stop;
+
+    property <bool> small: root.width < 500px - 2 * Theme.margin;
+    property <length> action-height: root.small ? 72px : 88px;
+    property <int> columns: root.two-columns && !root.small ? 2 : 1;
+
+    VerticalLayout {
+        BalancedText {
+            text: root.title;
+            font-size: root.small ? 24px : 28px;
+            font-weight: 800;
+            line-height-factor: 0.88;
+        }
+        middle := ScrollView {
+            vertical-stretch: 1;
+            min-height: 0;
+            property <length> text-height: root.sentence == "" ? 0px : sentence.preferred-height + 2px;
+            property <length> cards-height: root.cards.length == 0 ? 0px : cards.preferred-height + 14px;
+            property <length> free: self.height - self.text-height - self.cards-height;
+            content-width: self.width;
+            content-height: max(self.height, self.text-height + self.cards-height + 12px);
+            sentence := BalancedText {
+                y: 2px;
+                width: parent.width;
+                height: self.preferred-height;
+                text: root.sentence;
+                font-size: 17px;
+                color: Theme.secondary-text;
+            }
+            if middle.free >= 96px + 22px: Scene {
+                y: middle.text-height + 10px;
+                width: parent.width;
+                height: middle.free - (root.cards.length == 0 ? 22px : 10px);
+                picture: root.picture;
+                height-limit: root.picture == Picture.several ? 120px : 320px;
+            }
+            cards := VerticalLayout {
+                y: middle.content-height - self.preferred-height - 14px;
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: 8px;
+                for row in ceil(root.cards.length / root.columns): HorizontalLayout {
+                    spacing: 8px;
+                    for column in root.columns: CardView {
+                        property <int> index: row * root.columns + column;
+                        width: (root.width - (root.columns - 1) * 8px) / root.columns;
+                        visible: self.index < root.cards.length;
+                        card: root.cards[self.index];
+                    }
+                }
+            }
+        }
+        if root.buttons.length > 0: HorizontalLayout {
+            height: root.action-height;
+            spacing: 12px;
+            for button in root.buttons: BigButton {
+                width: (root.width - (root.buttons.length - 1) * 12px) / root.buttons.length;
+                text: button.text;
+                secondary: button.secondary;
+                enabled: root.enabled;
+                font-size: root.buttons.length > 1 ? (root.small ? 18px : button.secondary ? 20px : 22px)
+                    : button.text.character-count > 14 || root.small ? 26px : 30px;
+                clicked => { root.run(button.command); }
+            }
+        }
+        if root.waiting != "": WaitingFrame {
+            min-height: root.action-height;
+            text: root.waiting;
+        }
+        if root.busy: ProgressBar {
+            height: root.action-height;
+            value: root.progress;
+            searching: root.searching;
+            text: root.progress-text;
+            can-stop: root.can-stop;
+            enabled: root.enabled;
+            stop => { root.stop(); }
+        }
+    }
+}
+
+component Advice {
+    in property <string> title;
+    in property <string> text;
+    VerticalLayout {
+        alignment: start;
+        spacing: 2px;
+        Label {
+            text: root.title;
+            font-size: 17px;
+            font-weight: 800;
+        }
+        Label { text: root.text; }
+    }
+}
+
+component QuestionPage {
+    in property <string> title;
+    in property <string> sentence;
+    in property <string> normal;
+    // Share of the files that changed, from 0 to 1; not shown if negative.
+    in property <float> share;
+    in property <bool> enabled: true;
+    callback answer(bool);
+    VerticalLayout {
+        spacing: 10px;
+        Title {
+            text: root.title;
+            font-size: root.width < 450px ? 24px : 28px;
+            accessible-live-region: assertive;
+        }
+        content := ScrollView {
+            vertical-stretch: 1;
+            min-height: 0;
+            content-width: self.width;
+            content-height: max(self.height, body.preferred-height);
+            body := VerticalLayout {
+                y: 0;
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: 14px;
+                Label {
+                    text: root.sentence;
+                    font-size: 18px;
+                    accessible-live-region: assertive;
+                }
+                if root.share >= 0: Rectangle {
+                    height: 14px;
+                    border-radius: 7px;
+                    background: Theme.background;
+                    clip: true;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * min(root.share, 1);
+                        background: Theme.warning;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 20px;
+                    Advice {
+                        width: (body.width - 20px) / 2;
+                        title: @tr("This is normal if…");
+                        text: root.normal;
+                    }
+                    Advice {
+                        width: (body.width - 20px) / 2;
+                        title: @tr("Otherwise, do not back up");
+                        text: @tr("and ask for help. Your previous backup will stay untouched.");
+                    }
+                }
+            }
+        }
+        BigButton {
+            height: 72px;
+            font-size: 24px;
+            text: @tr("Do not back up");
+            enabled: root.enabled;
+            clicked => { root.answer(false); }
+        }
+        BigButton {
+            height: 52px;
+            font-size: 17px;
+            secondary: true;
+            text: @tr("Continue anyway");
+            enabled: root.enabled;
+            clicked => { root.answer(true); }
+        }
+    }
+}
+
+component ListPage {
+    in property <string> title;
+    in property <string> sentence;
+    in property <[ListRow]> rows;
+    in property <bool> can-back-up;
+    callback back;
+    callback back-up;
+    VerticalLayout {
+        Title {
+            text: root.title;
+            font-size: root.width < 450px ? 24px : 28px;
+        }
+        Label {
+            text: root.sentence;
+            font-size: 17px;
+            color: Theme.secondary-text;
+        }
+        Rectangle { height: 12px; }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 0;
+            border-radius: 14px;
+            background: Theme.surface;
+            clip: true;
+            ScrollView {
+                content-width: self.width;
+                content-height: max(self.height, body.preferred-height);
+                body := VerticalLayout {
+                    y: 0;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    padding-bottom: 12px;
+                    for row[index] in root.rows: VerticalLayout {
+                        padding-top: row.is-reason && index > 0 ? 12px : 0;
+                        if row.is-reason && index > 0: Rectangle {
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                        VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: row.is-reason ? 14px : 10px;
+                            Label {
+                                min-width: 0;
+                text: row.name;
+                                font-size: row.is-reason ? 17px : 16px;
+                                font-weight: 800;
+                            }
+                            Label {
+                                min-width: 0;
+                text: row.detail;
+                                font-size: row.is-reason ? 16px : 14px;
+                                color: Theme.secondary-text;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 14px; }
+        HorizontalLayout {
+            height: 56px;
+            spacing: 12px;
+            BigButton {
+                width: root.can-back-up ? (root.width - 12px) / 2 : root.width;
+                secondary: true;
+                font-size: 18px;
+                text: @tr("Back");
+                clicked => { root.back(); }
+            }
+            if root.can-back-up: BigButton {
+                width: (root.width - 12px) / 2;
+                font-size: 18px;
+                text: @tr("Back up again");
+                clicked => { root.back-up(); }
+            }
+        }
+    }
+}
+
+component SettingsRowView inherits Rectangle {
+    in property <SettingsRow> item;
+    in property <bool> to-add;
+    callback activated;
+    border-radius: 12px;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 16px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                min-width: 0;
+                text: root.item.name;
+                font-weight: 800;
+            }
+            Label {
+                min-width: 0;
+                text: root.item.detail;
+                font-size: 14px;
+                color: Theme.secondary-text;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            if !root.to-add: LinkButton {
+                text: @tr("Remove");
+                label: @tr("Remove {}", root.item.name);
+                clicked => { root.activated(); }
+            }
+            if root.to-add: SmallButton {
+                text: @tr("Add");
+                label: @tr("Add {}", root.item.name);
+                clicked => { root.activated(); }
+            }
+        }
+    }
+}
+
+component Notice inherits Rectangle {
+    in property <string> text;
+    border-radius: 12px;
+    border-width: 2px;
+    border-color: Theme.warning;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 24px;
+                height: 24px;
+                source: Theme.dark ? @image-url("images/warning-dark.svg") : @image-url("images/warning.svg");
+            }
+        }
+        Label {
+            text: root.text;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            accessible-live-region: polite;
+        }
+    }
+}
+
+component SettingsHeading inherits Label {
+    font-size: 19px;
+    font-weight: 800;
+}
+
+component SettingsPage {
+    in property <[SettingsRow]> folders;
+    in property <[SettingsRow]> disks;
+    in property <[SettingsRow]> other-disks;
+    in property <string> folder-notice;
+    in property <string> disk-notice;
+    in property <string> notice;
+    in property <bool> picking;
+    // 0: automatic, 1: English, 2: French
+    in property <int> language;
+    callback add-folder;
+    callback remove-folder(int);
+    callback add-disk(int);
+    callback remove-disk(int);
+    callback select-language(int);
+    callback save;
+    callback cancel;
+
+    VerticalLayout {
+        Title {
+            text: @tr("Settings");
+            font-size: root.width < 450px ? 24px : 28px;
+        }
+        Rectangle { height: 8px; }
+        scroll := ScrollView {
+            vertical-stretch: 1;
+            min-height: 0;
+            content-width: self.width;
+            content-height: max(self.height, body.preferred-height);
+            body := VerticalLayout {
+                // Leaves room for the scroll bar and for the focus outline.
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: self.preferred-height;
+                padding: 6px;
+                padding-right: 16px;
+                spacing: 8px;
+                if root.notice != "": Notice { text: root.notice; }
+
+                SettingsHeading { text: @tr("Folders to back up"); }
+                if root.folders.length == 0: Label { text: @tr("No folder yet."); }
+                for folder[index] in root.folders: SettingsRowView {
+                    item: folder;
+                    activated => { root.remove-folder(index); }
+                }
+                if root.folder-notice != "": Notice { text: root.folder-notice; }
+                HorizontalLayout {
+                    alignment: start;
+                    SmallButton {
+                        text: @tr("Add a folder…");
+                        fill: Theme.background;
+                        enabled: !root.picking;
+                        clicked => { root.add-folder(); }
+                    }
+                }
+
+                Rectangle { height: 8px; }
+                SettingsHeading { text: @tr("Backup disks"); }
+                if root.disks.length == 0: Label { text: @tr("No disk yet."); }
+                for disk[index] in root.disks: SettingsRowView {
+                    item: disk;
+                    activated => { root.remove-disk(index); }
+                }
+                if root.other-disks.length > 0: Label {
+                    text: @tr("Other connected disks");
+                    font-weight: 700;
+                }
+                for disk[index] in root.other-disks: SettingsRowView {
+                    item: disk;
+                    to-add: true;
+                    activated => { root.add-disk(index); }
+                }
+                if root.disk-notice != "": Notice { text: root.disk-notice; }
+                Label {
+                    text: @tr("To add a disk, connect it first.");
+                    color: Theme.secondary-text;
+                }
+
+                Rectangle { height: 8px; }
+                SettingsHeading { text: @tr("Language"); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    // Each language is shown in its own language.
+                    for name[index] in [@tr("Automatic"), "English", "Français"]: RadioCard {
+                        width: (body.width - 22px - 16px) / 3;
+                        text: name;
+                        checked: root.language == index;
+                        clicked => { root.select-language(index); }
+                    }
+                }
+
+                Rectangle { height: 8px; }
+                Label {
+                    text: @tr("Removing a folder or a disk never deletes existing backups.");
+                    color: Theme.secondary-text;
+                }
+            }
+        }
+        Rectangle { height: 14px; }
+        HorizontalLayout {
+            height: 56px;
+            spacing: 12px;
+            BigButton {
+                width: (root.width - 12px) / 2;
+                secondary: true;
+                font-size: 18px;
+                text: @tr("Cancel");
+                clicked => { root.cancel(); }
+            }
+            BigButton {
+                width: (root.width - 12px) / 2;
+                font-size: 18px;
+                text: @tr("Save");
+                clicked => { root.save(); }
+            }
         }
     }
 }
 
 export component MainWindow inherits Window {
-    in property <[DiskRow]> disks;
-    in property <string> message;
-    in property <bool> can-back-up;
-    in property <bool> can-configure;
-    in property <bool> running;
+    in property <Page> page;
+    in property <bool> can-open-settings;
+    // Question asked before stopping, over the page.
+    in property <bool> stop-asked;
+    in property <string> stop-sentence;
+    in property <bool> stop-closes;
+
+    in property <string> state-title;
+    in property <string> state-sentence;
+    in property <Picture> picture;
+    in property <[Card]> cards;
+    in property <bool> two-columns;
+    in property <[ActionButton]> buttons;
+    in property <string> waiting;
+    in property <bool> busy;
+    in property <bool> searching;
+    in property <bool> can-stop;
     in property <float> progress;
-    // Unknown during the analysis.
-    in property <bool> progress-known;
-    in property <[ResultRow]> results;
-    in property <[string]> reminders;
-    in property <Dialog> dialog;
-    in property <string> dialog-title;
-    in property <[string]> dialog-lines;
-    in property <string> dialog-question;
+    in property <string> progress-text;
 
-    callback back-up;
-    callback configure;
-    callback show-details(int);
-    // Answer to the current dialog.
+    in property <string> question-title;
+    in property <string> question-sentence;
+    in property <string> question-normal;
+    in property <float> question-share;
+
+    in property <string> list-title;
+    in property <string> list-sentence;
+    in property <[ListRow]> list-rows;
+    in property <bool> list-can-back-up;
+
+    in property <[SettingsRow]> folders;
+    in property <[SettingsRow]> disks;
+    in property <[SettingsRow]> other-disks;
+    in property <string> folder-notice;
+    in property <string> disk-notice;
+    in property <string> notice;
+    in property <bool> picking;
+    in property <int> language;
+
+    callback run(Command);
+    callback stop;
     callback answer(bool);
+    callback answer-stop(bool);
+    callback leave-list;
+    callback add-folder;
+    callback remove-folder(int);
+    callback add-disk(int);
+    callback remove-disk(int);
+    callback select-language(int);
+    callback save;
+    callback cancel;
+    callback request-close;
 
-    // Also used to find the window of the running instance: not translated.
     title: "PtitBrunBackup";
+    no-frame: true;
+    resize-border-width: 6px;
+    background: root.page == Page.question ? Theme.surface : Theme.background;
+    default-font-family: Theme.font;
     preferred-width: 560px;
     preferred-height: 520px;
-    min-width: 460px;
+    min-width: 440px;
     min-height: 440px;
 
-    VerticalBox {
-        padding: 20px;
-        spacing: 14px;
-
-        HorizontalLayout {
-            Text {
-                text: @tr("My backups");
-                font-size: 22px;
-                font-weight: 600;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: @tr("Settings");
-                enabled: root.can-configure;
-                clicked => { root.configure(); }
-            }
+    title-bar := TitleBar {
+        x: 0;
+        y: 0;
+        width: root.width;
+        show-settings: root.can-open-settings;
+        settings => { root.run(Command.open-settings); }
+        minimize => { root.minimized = true; }
+        toggle-maximize => { root.maximized = !root.maximized; }
+        close => { root.request-close(); }
+    }
+    content := Rectangle {
+        width: min(root.width, Theme.max-content-width + 2 * Theme.margin) - 2 * Theme.margin;
+        x: (root.width - self.width) / 2;
+        y: Theme.title-bar-height + 8px;
+        height: root.height - self.y - Theme.margin;
+        if root.page == Page.state: StatePage {
+            width: 100%;
+            height: 100%;
+            title: root.state-title;
+            sentence: root.state-sentence;
+            picture: root.picture;
+            cards: root.cards;
+            two-columns: root.two-columns;
+            buttons: root.buttons;
+            waiting: root.waiting;
+            busy: root.busy;
+            searching: root.searching;
+            can-stop: root.can-stop;
+            progress: root.progress;
+            progress-text: root.progress-text;
+            enabled: !root.stop-asked;
+            run(command) => { root.run(command); }
+            stop => { root.stop(); }
         }
-
-        for disk in root.disks: Rectangle {
-            background: Palette.control-background;
-            border-radius: 6px;
-            HorizontalLayout {
-                padding: 12px;
-                spacing: 12px;
-                VerticalLayout {
-                    alignment: center;
-                    Dot { background: disk.connected ? #2e9e4f : #9a9a9a; }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 2px;
-                    Text {
-                        text: disk.name;
-                        font-size: 15px;
-                        font-weight: 600;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: disk.detail;
-                        wrap: word-wrap;
-                        opacity: 0.75;
-                    }
-                    Text {
-                        text: disk.age;
-                        wrap: word-wrap;
-                    }
-                }
-            }
+        if root.page == Page.question: QuestionPage {
+            width: 100%;
+            height: 100%;
+            title: root.question-title;
+            sentence: root.question-sentence;
+            normal: root.question-normal;
+            share: root.question-share;
+            enabled: !root.stop-asked;
+            answer(accepted) => { root.answer(accepted); }
         }
-
-        Text {
-            text: root.message;
-            wrap: word-wrap;
-            horizontal-alignment: center;
-            font-size: 14px;
+        if root.page == Page.list: ListPage {
+            width: 100%;
+            height: 100%;
+            title: root.list-title;
+            sentence: root.list-sentence;
+            rows: root.list-rows;
+            can-back-up: root.list-can-back-up;
+            back => { root.leave-list(); }
+            back-up => { root.run(Command.back-up); }
         }
-
-        if !root.running: HorizontalLayout {
-            alignment: center;
-            Button {
-                text: @tr("Back up");
-                primary: true;
-                enabled: root.can-back-up;
-                min-width: 220px;
-                min-height: 52px;
-                clicked => { root.back-up(); }
-            }
+        if root.page == Page.settings: SettingsPage {
+            width: 100%;
+            height: 100%;
+            folders: root.folders;
+            disks: root.disks;
+            other-disks: root.other-disks;
+            folder-notice: root.folder-notice;
+            disk-notice: root.disk-notice;
+            notice: root.notice;
+            picking: root.picking;
+            language: root.language;
+            add-folder => { root.add-folder(); }
+            remove-folder(index) => { root.remove-folder(index); }
+            add-disk(index) => { root.add-disk(index); }
+            remove-disk(index) => { root.remove-disk(index); }
+            select-language(index) => { root.select-language(index); }
+            save => { root.save(); }
+            cancel => { root.cancel(); }
         }
-        if root.running: HorizontalLayout {
-            height: 52px;
-            spacing: 12px;
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 1;
-                ProgressIndicator {
-                    progress: root.progress;
-                    indeterminate: !root.progress-known;
-                }
-            }
-            if root.progress-known: Text {
-                width: 48px;
-                text: @tr("{}%", floor(root.progress * 100));
-                vertical-alignment: center;
-                horizontal-alignment: right;
-            }
-        }
-
-        ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                alignment: start;
+    }
+    // The title bar stays usable, to move the window.
+    if root.stop-asked: Rectangle {
+        y: Theme.title-bar-height;
+        height: root.height - self.y;
+        background: #3A2115.with-alpha(62%);
+        TouchArea { }
+        Rectangle {
+            width: min(parent.width - 80px, 480px);
+            height: stop-body.preferred-height;
+            y: max(8px, (parent.height - self.height) / 2 - 20px);
+            border-radius: 20px;
+            background: Theme.surface;
+            stop-body := VerticalLayout {
+                padding: 28px;
                 spacing: 10px;
-                padding-right: 12px;
-                for result[index] in root.results: HorizontalLayout {
-                    spacing: 10px;
-                    VerticalLayout {
-                        padding-top: 4px;
-                        alignment: start;
-                        Dot {
-                            background: result.outcome == Outcome.success ? #2e9e4f
-                                : result.outcome == Outcome.warning ? #e08a00 : #d13438;
-                        }
-                    }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: start;
-                        Text {
-                            text: result.disk;
-                            font-weight: 600;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: result.text;
-                            wrap: word-wrap;
-                        }
-                    }
-                    if result.has-details: VerticalLayout {
-                        alignment: start;
-                        Button {
-                            text: @tr("Details");
-                            clicked => { root.show-details(index); }
-                        }
-                    }
+                Title {
+                    text: @tr("Stop the backup?");
+                    font-size: 26px;
+                    accessible-live-region: assertive;
                 }
-                for reminder in root.reminders: Text {
-                    text: reminder;
-                    wrap: word-wrap;
+                Label {
+                    text: root.stop-sentence;
+                    font-size: 18px;
+                    accessible-live-region: assertive;
                 }
-            }
-        }
-    }
-
-    if root.dialog == Dialog.massive: DialogBox {
-        title: root.dialog-title;
-        ScrollView {
-            min-height: 60px;
-            vertical-stretch: 1;
-            VerticalLayout {
-                alignment: start;
-                spacing: 6px;
-                padding-right: 12px;
-                for line in root.dialog-lines: Text {
-                    text: line;
-                    wrap: word-wrap;
+                Rectangle { height: 2px; }
+                BigButton {
+                    height: 72px;
+                    font-size: 22px;
+                    text: @tr("Keep backing up");
+                    clicked => { root.answer-stop(false); }
                 }
-            }
-        }
-        Text {
-            text: root.dialog-question;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            Button {
-                text: @tr("Continue anyway");
-                clicked => { root.answer(true); }
-            }
-            Button {
-                text: @tr("Do not back up");
-                primary: true;
-                clicked => { root.answer(false); }
-            }
-        }
-    }
-
-    if root.dialog == Dialog.closing: DialogBox {
-        title: @tr("A backup is in progress");
-        Text {
-            text: @tr("If you close now, the backup will be incomplete. You can start it again later.");
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            Button {
-                text: @tr("Stop and close");
-                clicked => { root.answer(true); }
-            }
-            Button {
-                text: @tr("Keep backing up");
-                primary: true;
-                clicked => { root.answer(false); }
-            }
-        }
-    }
-
-    if root.dialog == Dialog.details: DialogBox {
-        title: root.dialog-title;
-        ScrollView {
-            min-height: 220px;
-            vertical-stretch: 1;
-            VerticalLayout {
-                alignment: start;
-                spacing: 6px;
-                padding-right: 12px;
-                for line in root.dialog-lines: Text {
-                    text: line;
-                    wrap: word-wrap;
+                BigButton {
+                    height: 52px;
+                    font-size: 17px;
+                    secondary: true;
+                    text: root.stop-closes ? @tr("Stop and close") : @tr("Stop the backup");
+                    clicked => { root.answer-stop(true); }
                 }
-            }
-        }
-        HorizontalLayout {
-            alignment: end;
-            Button {
-                text: @tr("Close");
-                primary: true;
-                clicked => { root.answer(true); }
             }
         }
     }

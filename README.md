@@ -69,3 +69,6 @@ Slint is credited. The badge below does it, since this page is public and is whe
 is downloaded from: keep it.
 
 [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
+
+The interface uses the [Nunito](https://github.com/googlefonts/nunito) font, embedded in the program,
+under the [SIL Open Font License 1.1](ui/fonts/OFL.txt).

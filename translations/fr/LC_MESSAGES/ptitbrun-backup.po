@@ -8,20 +8,29 @@ msgstr ""
 
 msgid "{n} byte"
 msgid_plural "{n} bytes"
-msgstr[0] "{n} octet"
-msgstr[1] "{n} octets"
+msgstr[0] "{n} octet"
+msgstr[1] "{n} octets"
 
 msgid "{} KB"
-msgstr "{} Ko"
+msgstr "{} Ko"
 
 msgid "{} MB"
-msgstr "{} Mo"
+msgstr "{} Mo"
 
 msgid "{} GB"
-msgstr "{} Go"
+msgstr "{} Go"
 
 msgid "{} TB"
-msgstr "{} To"
+msgstr "{} To"
+
+msgid "{}%"
+msgstr "{} %"
+
+msgid ","
+msgstr " "
+
+msgid "{0} and {1}"
+msgstr "{0} et {1}"
 
 msgid "never"
 msgstr "jamais"
@@ -34,149 +43,364 @@ msgstr "hier"
 
 msgid "{n} day ago"
 msgid_plural "{n} days ago"
-msgstr[0] "il y a {n} jour"
-msgstr[1] "il y a {n} jours"
+msgstr[0] "il y a {n} jour"
+msgstr[1] "il y a {n} jours"
 
 msgid "{n} week ago"
 msgid_plural "{n} weeks ago"
-msgstr[0] "il y a {n} semaine"
-msgstr[1] "il y a {n} semaines"
+msgstr[0] "il y a {n} semaine"
+msgstr[1] "il y a {n} semaines"
 
 msgid "{n} month ago"
 msgid_plural "{n} months ago"
-msgstr[0] "il y a {n} mois"
-msgstr[1] "il y a {n} mois"
+msgstr[0] "il y a {n} mois"
+msgstr[1] "il y a {n} mois"
+
+msgid "Your folders and disks still need to be chosen"
+msgstr "Il reste à choisir vos dossiers et vos disques"
+
+msgid "This is done once, with the person who helps you if needed."
+msgstr "À faire une seule fois, au besoin avec la personne qui vous aide."
+
+msgid "The settings cannot be read"
+msgstr "Les réglages sont illisibles"
+
+msgid "Backup is off for now. Ask the person who installed the application for help."
+msgstr "La sauvegarde est désactivée pour l’instant. Demandez de l’aide à la personne qui a installé l’application."
 
 msgid "Unnamed disk"
 msgstr "Disque sans nom"
 
-msgid "{} free"
-msgstr "{} libres"
+msgid "Two disks cannot be told apart"
+msgstr "Impossible de distinguer deux disques"
 
-msgid "not connected"
-msgstr "non branché"
+msgid "{} have the same identity. Unplug one to continue."
+msgstr "{} ont la même identité. Débranchez-en un pour continuer."
 
-msgid "Two connected disks have the same identifier. Unplug one of them: neither will be used."
-msgstr "Deux disques branchés ont le même identifiant. Débranchez l’un des deux : aucun ne sera utilisé."
+msgid "Waiting…\nNeither will be used until then."
+msgstr "En attente…\nAucun des deux ne sera utilisé d’ici là."
 
-msgid "Last backup: {}"
-msgstr "Dernière sauvegarde : {}"
+msgid "Connect a disk"
+msgstr "Branchez un disque"
 
-msgid "The settings cannot be read. Backup is disabled until they are fixed."
-msgstr "Les réglages sont illisibles. La sauvegarde est désactivée tant qu’ils ne sont pas corrigés."
+msgid "It will be recognized automatically."
+msgstr "Il sera reconnu tout seul."
 
-msgid "Open the settings to choose the folders and the disks."
-msgstr "Ouvrez les réglages pour choisir les dossiers et les disques."
+msgid "It is time to back up"
+msgstr "Il est temps de sauvegarder"
 
-msgid "Connect a backup disk to start: {}"
-msgstr "Branchez un disque de sauvegarde pour commencer : {}"
+msgid "Connect a disk, it will be recognized automatically."
+msgstr "Branchez un disque, il sera reconnu tout seul."
 
-msgid "Ready to back up."
-msgstr "Prêt à sauvegarder."
+msgid "No backup yet"
+msgstr "Aucune sauvegarde pour l’instant"
+
+msgid "Latest backups:\n{}"
+msgstr "Dernières sauvegardes :\n{}"
+
+msgid "{0} {1}"
+msgstr "{0} {1}"
+
+msgid "{} is connected"
+msgstr "{} est branché"
+
+msgid "Last backup {0}, {1} free"
+msgstr "Dernière sauvegarde {0}, {1} libres"
+
+msgid "Never backed up, {} free"
+msgstr "Jamais sauvegardé, {} libres"
+
+msgid "{} are connected"
+msgstr "{} sont branchés"
+
+msgid "Your files will be copied to both."
+msgstr "Vos fichiers seront copiés sur les deux."
+
+msgid "{n} disk is connected"
+msgid_plural "{n} disks are connected"
+msgstr[0] "{n} disque est branché"
+msgstr[1] "{n} disques sont branchés"
+
+msgid "Your files will be copied to all of them."
+msgstr "Vos fichiers seront copiés sur tous."
+
+msgid "never backed up"
+msgstr "jamais sauvegardé"
 
 msgid "Looking for changes…"
 msgstr "Recherche des changements…"
 
+msgid "This can take a few minutes. You can walk away."
+msgstr "Cela peut prendre quelques minutes. Vous pouvez vous éloigner."
+
 msgid "Backing up to {}…"
 msgstr "Sauvegarde vers {}…"
+
+msgid "You can walk away. Leave the disk connected."
+msgstr "Vous pouvez vous éloigner. Laissez le disque branché."
 
 msgid "Stopping…"
 msgstr "Arrêt en cours…"
 
-msgid "Remember {0} too, it was not connected. Last backup: {1}."
-msgstr "Pensez aussi à {0}, qui n’était pas branché. Dernière sauvegarde : {1}."
+msgid "Leave the disk connected a moment longer."
+msgstr "Laissez encore le disque branché un instant."
 
-msgid "Backup successful."
-msgstr "Sauvegarde réussie."
+msgid "Your files are safe"
+msgstr "Vos fichiers sont à l’abri"
 
-msgid "Backup finished, but {n} item was not copied."
-msgid_plural "Backup finished, but {n} items were not copied."
-msgstr[0] "Sauvegarde terminée, mais {n} élément n’a pas été copié."
-msgstr[1] "Sauvegarde terminée, mais {n} éléments n’ont pas été copiés."
+msgid "Backup to {} successful. Eject the disk before unplugging it."
+msgstr "Sauvegarde réussie sur {}. Éjectez le disque avant de le débrancher."
 
-msgid "Backup interrupted: the disk is no longer connected. Reconnect it and start again."
-msgstr "Sauvegarde interrompue : le disque n’est plus branché. Rebranchez-le et recommencez."
+msgid "Backup to {} successful. Eject the disks before unplugging them."
+msgstr "Sauvegarde réussie sur {}. Éjectez les disques avant de les débrancher."
 
-msgid "Backup not done: the disk is too full. {} more is needed."
-msgstr "Sauvegarde non effectuée : le disque est trop plein. Il manque {}."
+msgid "{n} disk"
+msgid_plural "{n} disks"
+msgstr[0] "{n} disque"
+msgstr[1] "{n} disques"
 
-msgid "Backup interrupted: the disk is full."
-msgstr "Sauvegarde interrompue : le disque est plein."
+msgid "{n} shortcut to another folder was not followed."
+msgid_plural "{n} shortcuts to other folders were not followed."
+msgstr[0] "{n} raccourci vers un autre dossier n’a pas été suivi."
+msgstr[1] "{n} raccourcis vers d’autres dossiers n’ont pas été suivis."
 
-msgid "Backup not done, as you asked. Nothing was changed on this disk."
-msgstr "Sauvegarde non effectuée, à votre demande. Rien n’a été modifié sur ce disque."
+msgid "Almost everything is safe"
+msgstr "Presque tout est à l’abri"
 
-msgid "Backup interrupted."
-msgstr "Sauvegarde interrompue."
+msgid "On {0}, {n} item was not copied. Everything else was."
+msgid_plural "On {0}, {n} items were not copied. Everything else was."
+msgstr[0] "Sur {0}, {n} élément n’a pas été copié. Tout le reste l’est."
+msgstr[1] "Sur {0}, {n} éléments n’ont pas été copiés. Tout le reste l’est."
 
-msgid "Backup not done: none of the folders was found."
-msgstr "Sauvegarde non effectuée : aucun des dossiers n’a été trouvé."
+msgid "The backup stopped"
+msgstr "La sauvegarde s’est arrêtée"
 
-msgid "Backup interrupted: the disk cannot be written ({})."
-msgstr "Sauvegarde interrompue : impossible d’écrire sur le disque ({})."
+msgid "{} is no longer connected. Reconnect it and start again. Your files are still on this PC."
+msgstr "{} n’est plus branché. Rebranchez-le et recommencez. Vos fichiers, eux, sont toujours sur ce PC."
 
-msgid "The backup stopped unexpectedly. Please start it again."
-msgstr "La sauvegarde s’est arrêtée de façon inattendue. Veuillez la relancer."
+msgid "Something unexpected happened. Start again, and ask for help if it happens again. Your files are still on this PC."
+msgstr "Un problème inattendu s’est produit. Recommencez, et demandez de l’aide si cela continue. Vos fichiers, eux, sont toujours sur ce PC."
 
-msgid "{0}: {1}"
-msgstr "{0} : {1}"
+msgid "{0} is {1} short"
+msgstr "Il manque {1} sur {0}"
 
-msgid "open in another application"
-msgstr "ouvert dans une autre application"
+msgid "Nothing was copied this time. Free up some space on the disk, or ask for help."
+msgstr "Rien n’a été copié cette fois. Faites de la place sur le disque, ou demandez de l’aide."
 
-msgid "access denied"
-msgstr "accès refusé"
+msgid "{} is full"
+msgstr "{} est plein"
 
-msgid "modified during the backup"
-msgstr "modifié pendant la sauvegarde"
+msgid "The backup stopped partway. Free up some space on the disk, or ask for help."
+msgstr "La sauvegarde s’est arrêtée en route. Faites de la place sur le disque, ou demandez de l’aide."
 
-msgid "too large for this disk"
-msgstr "trop volumineux pour ce disque"
+msgid "Nothing was backed up, as you asked"
+msgstr "Rien n’a été sauvegardé, comme vous l’avez demandé"
 
-msgid "another item has the same name, except for capital letters"
-msgstr "un autre élément porte le même nom, aux majuscules près"
+msgid "Your previous backup is untouched."
+msgstr "Votre sauvegarde précédente reste intacte."
 
-msgid "this type of item cannot be copied"
-msgstr "ce type d’élément ne peut pas être copié"
+msgid "Backup stopped at your request"
+msgstr "Sauvegarde interrompue à votre demande"
 
-msgid "unexpected error"
-msgstr "erreur inattendue"
+msgid "It is incomplete. Start again when you can."
+msgstr "Elle est incomplète. Recommencez dès que possible."
 
-msgid "unexpected error, code {}"
-msgstr "erreur inattendue, code {}"
+msgid "Nothing was copied. Start again when you can."
+msgstr "Rien n’a été copié. Recommencez dès que possible."
 
-msgid "folder not found"
-msgstr "dossier introuvable"
+msgid "The folders to back up cannot be found"
+msgstr "Les dossiers à sauvegarder sont introuvables"
 
-msgid "shortcut to another folder, ignored"
-msgstr "raccourci vers un autre dossier, ignoré"
+msgid "Open the settings to check where they are."
+msgstr "Ouvrez les réglages pour vérifier leur emplacement."
 
-msgid "Many changes for {}"
-msgstr "Beaucoup de changements pour {}"
+msgid "Cannot write to {}"
+msgstr "Impossible d’écrire sur {}"
 
-msgid "{0}: {1} of the {2} files already backed up were changed or deleted."
-msgstr "{0} : {1} des {2} fichiers déjà sauvegardés ont été modifiés ou supprimés."
+msgid "Unplug it, reconnect it and start again. If it happens again, ask for help."
+msgstr "Débranchez-le, rebranchez-le et recommencez. Si cela continue, demandez de l’aide."
 
-msgid "{}: this folder is now empty."
-msgstr "{} : ce dossier est maintenant vide."
+msgid "Waiting for {}…\nThe Back up button will return by itself."
+msgstr "En attente de {}…\nLe bouton Sauvegarder reviendra tout seul."
 
-msgid "If you did not make these changes yourself, do not continue and ask for help. If you continue, the previous versions are kept."
-msgstr "Si ces changements ne viennent pas de vous, ne continuez pas et demandez de l’aide. Si vous continuez, les versions précédentes sont conservées."
+msgid "Waiting for a disk…\nThe Back up button will return by itself."
+msgstr "En attente d’un disque…\nLe bouton Sauvegarder reviendra tout seul."
 
-msgid "{0} is already backed up with {1}."
-msgstr "{0} est déjà sauvegardé avec {1}."
+msgid "Your files are safe on {0}, not on {1}"
+msgstr "Vos fichiers sont à l’abri sur {0}, pas sur {1}"
 
-msgid "{0} contains {1}, which is already in the list. Remove it first."
-msgstr "{0} contient {1}, qui est déjà dans la liste. Retirez-le d’abord."
+msgid "Your files are safe on {n} disk out of {0}"
+msgid_plural "Your files are safe on {n} disks out of {0}"
+msgstr[0] "Vos fichiers sont à l’abri sur {n} disque sur {0}"
+msgstr[1] "Vos fichiers sont à l’abri sur {n} disques sur {0}"
 
-msgid "{} is on a backup disk, so it cannot be backed up."
-msgstr "{} se trouve sur un disque de sauvegarde et ne peut donc pas être sauvegardé."
+msgid "The backup is not complete on any disk"
+msgstr "La sauvegarde n’est complète sur aucun disque"
 
-msgid "{} cannot be used."
-msgstr "{} ne peut pas être utilisé."
+msgid "Backup successful"
+msgstr "Sauvegarde réussie"
 
-msgid "{0} contains {1}, which must be backed up. Choose another disk."
-msgstr "{0} contient {1}, qui doit être sauvegardé. Choisissez un autre disque."
+msgid "{n} item was not copied"
+msgid_plural "{n} items were not copied"
+msgstr[0] "{n} élément n’a pas été copié"
+msgstr[1] "{n} éléments n’ont pas été copiés"
+
+msgid "No longer connected, the backup stopped"
+msgstr "N’est plus branché, la sauvegarde s’est arrêtée"
+
+msgid "{} short, nothing was copied"
+msgstr "Il manque {}, rien n’a été copié"
+
+msgid "Full, the backup stopped partway"
+msgstr "Plein, la sauvegarde s’est arrêtée en route"
+
+msgid "Stopped at your request, incomplete"
+msgstr "Interrompue à votre demande, incomplète"
+
+msgid "Stopped at your request, nothing was changed"
+msgstr "Interrompue à votre demande, rien n’a été modifié"
+
+msgid "Cannot be written to"
+msgstr "Impossible d’écrire dessus"
+
+msgid "{n} shortcut was not followed"
+msgid_plural "{n} shortcuts were not followed"
+msgstr[0] "{n} raccourci n’a pas été suivi"
+msgstr[1] "{n} raccourcis n’ont pas été suivis"
+
+msgid "Everything else is safe on {}."
+msgstr "Tout le reste est à l’abri sur {}."
+
+msgid "{0} (error {1})"
+msgstr "{0} (erreur {1})"
+
+msgid "Folder not found"
+msgstr "Dossier introuvable"
+
+msgid "Check where it is in the settings. Its previous backup is untouched."
+msgstr "Vérifiez son emplacement dans les réglages. Sa sauvegarde précédente reste intacte."
+
+msgid "Open in another application"
+msgstr "Ouvert dans une autre application"
+
+msgid "Close it, then back up again."
+msgstr "Fermez-le, puis sauvegardez à nouveau."
+
+msgid "Access denied"
+msgstr "Accès refusé"
+
+msgid "Ask for help if you need this item."
+msgstr "Demandez de l’aide si vous avez besoin de cet élément."
+
+msgid "Changed during the backup"
+msgstr "Modifié pendant la sauvegarde"
+
+msgid "Back up again."
+msgstr "Sauvegardez à nouveau."
+
+msgid "Too large for this disk"
+msgstr "Trop gros pour ce disque"
+
+msgid "This file will not fit on a disk with this format. Ask for help."
+msgstr "Le format de ce disque n’accepte pas un fichier de cette taille. Demandez de l’aide."
+
+msgid "Same name as another item"
+msgstr "Même nom qu’un autre élément"
+
+msgid "Only the capital letters differ. Rename one of them."
+msgstr "Seules les majuscules changent. Renommez l’un des deux."
+
+msgid "Cannot be copied"
+msgstr "Impossible à copier"
+
+msgid "This type of item is not supported."
+msgstr "Ce type d’élément n’est pas pris en charge."
+
+msgid "Unexpected error"
+msgstr "Erreur inattendue"
+
+msgid "Back up again. If it happens again, ask for help."
+msgstr "Sauvegardez à nouveau. Si cela continue, demandez de l’aide."
+
+msgid "Shortcut to another folder"
+msgstr "Raccourci vers un autre dossier"
+
+msgid "Its content is not backed up. Add that folder in the settings if you need it."
+msgstr "Son contenu n’est pas sauvegardé. Ajoutez ce dossier dans les réglages si vous en avez besoin."
+
+msgid "Many files have changed in {}"
+msgstr "Beaucoup de fichiers ont changé dans {}"
+
+msgid "On {0}, {1} of the {2} files already backed up were changed or deleted."
+msgstr "Sur {0}, {1} des {2} fichiers déjà sauvegardés ont été modifiés ou supprimés."
+
+msgid "you tidied, renamed or moved many files."
+msgstr "vous avez rangé, renommé ou déplacé beaucoup de fichiers."
+
+msgid "The {} folder is now empty"
+msgstr "Le dossier {} est maintenant vide"
+
+msgid "On {0}, {1} file from this folder was backed up last time."
+msgid_plural "On {0}, {1} files from this folder were backed up last time."
+msgstr[0] "Sur {0}, {1} fichier de ce dossier avait été sauvegardé la dernière fois."
+msgstr[1] "Sur {0}, {1} fichiers de ce dossier avaient été sauvegardés la dernière fois."
+
+msgid "you emptied or moved this folder yourself."
+msgstr "vous avez vidé ou déplacé ce dossier vous-même."
+
+msgid "It is at {}. If you stop now, it will be incomplete."
+msgstr "Elle en est à {}. Si vous arrêtez maintenant, elle sera incomplète."
+
+msgid "It is at {}. If you close now, it will be incomplete."
+msgstr "Elle en est à {}. Si vous fermez maintenant, elle sera incomplète."
+
+msgid "Nothing has been copied yet."
+msgstr "Rien n’a encore été copié."
+
+msgid "Back up"
+msgstr "Sauvegarder"
+
+msgid "Back up again"
+msgstr "Sauvegarder à nouveau"
+
+msgid "See the list"
+msgstr "Voir la liste"
+
+msgid "Open settings"
+msgstr "Ouvrir les réglages"
+
+msgid "Close"
+msgstr "Fermer"
+
+msgid "Connected, {} free"
+msgstr "Branché, {} libres"
+
+msgid "{} free"
+msgstr "{} libres"
+
+msgid "Not connected"
+msgstr "Pas branché"
+
+msgid "Same identity as another connected disk"
+msgstr "Même identité qu’un autre disque branché"
+
+msgid "{} is already in the list."
+msgstr "{} est déjà dans la liste."
+
+msgid "The {0} folder was not added: it is already included in {1}."
+msgstr "Le dossier {0} n’a pas été ajouté : il est déjà compris dans {1}."
+
+msgid "The {0} folder was not added: it contains {1}, which is already in the list. Remove {1} first."
+msgstr "Le dossier {0} n’a pas été ajouté : il contient {1}, qui est déjà dans la liste. Retirez d’abord {1}."
+
+msgid "The {} folder was not added: it is on a backup disk."
+msgstr "Le dossier {} n’a pas été ajouté : il se trouve sur un disque de sauvegarde."
+
+msgid "The {} folder cannot be used."
+msgstr "Le dossier {} ne peut pas être utilisé."
+
+msgid "{0} was not added: it contains {1}, which must be backed up. Choose another disk."
+msgstr "{0} n’a pas été ajouté : il contient {1}, qui doit être sauvegardé. Choisissez un autre disque."
 
 msgid "The settings could not be saved."
 msgstr "Les réglages n’ont pas pu être enregistrés."
@@ -184,8 +408,50 @@ msgstr "Les réglages n’ont pas pu être enregistrés."
 msgid "The previous settings cannot be read. Saving will replace them."
 msgstr "Les réglages précédents sont illisibles. L’enregistrement les remplacera."
 
-msgid "PtitBrunBackup settings"
-msgstr "Réglages de PtitBrunBackup"
+msgid "Settings"
+msgstr "Réglages"
+
+msgid "Minimize"
+msgstr "Réduire"
+
+msgid "Maximize"
+msgstr "Agrandir"
+
+msgid "Progress"
+msgstr "Avancement"
+
+msgid "Stop"
+msgstr "Interrompre"
+
+msgid "This is normal if…"
+msgstr "C’est normal si…"
+
+msgid "Otherwise, do not back up"
+msgstr "Sinon, ne sauvegardez pas"
+
+msgid "and ask for help. Your previous backup will stay untouched."
+msgstr "et demandez de l’aide. Votre sauvegarde précédente reste intacte."
+
+msgid "Do not back up"
+msgstr "Ne pas sauvegarder"
+
+msgid "Continue anyway"
+msgstr "Continuer quand même"
+
+msgid "Stop the backup?"
+msgstr "Arrêter la sauvegarde ?"
+
+msgid "Keep backing up"
+msgstr "Continuer la sauvegarde"
+
+msgid "Stop and close"
+msgstr "Arrêter et fermer"
+
+msgid "Stop the backup"
+msgstr "Arrêter la sauvegarde"
+
+msgid "Back"
+msgstr "Retour"
 
 msgid "Folders to back up"
 msgstr "Dossiers à sauvegarder"
@@ -196,17 +462,29 @@ msgstr "Aucun dossier pour l’instant."
 msgid "Remove"
 msgstr "Retirer"
 
+msgid "Remove {}"
+msgstr "Retirer {}"
+
+msgid "Add"
+msgstr "Ajouter"
+
+msgid "Add {}"
+msgstr "Ajouter {}"
+
 msgid "Add a folder…"
 msgstr "Ajouter un dossier…"
 
 msgid "Backup disks"
 msgstr "Disques de sauvegarde"
 
-msgid "Connect an external disk to choose it."
-msgstr "Branchez un disque externe pour le choisir."
+msgid "No disk yet."
+msgstr "Aucun disque pour l’instant."
 
-msgid "Use this disk"
-msgstr "Utiliser ce disque"
+msgid "Other connected disks"
+msgstr "Autres disques branchés"
+
+msgid "To add a disk, connect it first."
+msgstr "Pour ajouter un disque, branchez-le d’abord."
 
 msgid "Language"
 msgstr "Langue"
@@ -214,68 +492,11 @@ msgstr "Langue"
 msgid "Automatic"
 msgstr "Automatique"
 
+msgid "Removing a folder or a disk never deletes existing backups."
+msgstr "Retirer un dossier ou un disque n’efface jamais les sauvegardes déjà faites."
+
 msgid "Cancel"
 msgstr "Annuler"
 
 msgid "Save"
 msgstr "Enregistrer"
-
-msgid "My backups"
-msgstr "Mes sauvegardes"
-
-msgid "Settings"
-msgstr "Réglages"
-
-msgid "Back up"
-msgstr "Sauvegarder"
-
-msgid "{}%"
-msgstr "{} %"
-
-msgid "Details"
-msgstr "Détails"
-
-msgid "Continue anyway"
-msgstr "Continuer quand même"
-
-msgid "Do not back up"
-msgstr "Ne pas sauvegarder"
-
-msgid "A backup is in progress"
-msgstr "Une sauvegarde est en cours"
-
-msgid "If you close now, the backup will be incomplete. You can start it again later."
-msgstr "Si vous fermez maintenant, la sauvegarde sera incomplète. Vous pourrez la relancer plus tard."
-
-msgid "Stop and close"
-msgstr "Arrêter et fermer"
-
-msgid "Keep backing up"
-msgstr "Poursuivre la sauvegarde"
-
-msgid "Close"
-msgstr "Fermer"
-
-msgid "You can walk away. Leave the disk connected."
-msgstr "Vous pouvez vous éloigner. Laissez le disque branché."
-
-msgid "Stop"
-msgstr "Interrompre"
-
-msgid "Connect a disk"
-msgstr "Branchez un disque"
-
-msgid "It will be recognized automatically."
-msgstr "Il sera reconnu tout seul."
-
-msgid "Minimize"
-msgstr "Réduire"
-
-msgid "Maximize"
-msgstr "Agrandir"
-
-msgid "Latest backups:\nMAISON 6 days ago, BUREAU 3 weeks ago"
-msgstr "Dernières sauvegardes :\nMAISON il y a 6 jours, BUREAU il y a 3 semaines"
-
-msgid "Progress"
-msgstr "Avancement"

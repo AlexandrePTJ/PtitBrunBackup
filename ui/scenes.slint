@@ -1,27 +1,30 @@
 import { Theme } from "theme.slint";
 
-// Illustrations are decorative: screen readers ignore them.
-export component Scene {
-    in property <image> picture;
-    out property <length> unit: min(root.width / 512, min(root.height, 320px) / 240);
-    vertical-stretch: 1;
-    Image {
-        source: root.picture;
-        width: 512 * root.unit;
-        height: 240 * root.unit;
-        y: parent.height - self.height;
-    }
+export enum Picture {
+    nothing,
+    one,
+    two,
+    several,
+    searching,
+    copying,
+    done,
+    partial,
+    lost,
+    full,
+    mixed,
+    setup,
+    unreadable,
+    same,
 }
 
 // The box being filled: a sheet falls into it every two seconds.
-export component CopyingScene {
+component CopyingScene {
     in property <bool> moving: !Theme.reduced-motion;
     property <length> unit: min(root.width / 512, min(root.height, 320px) / 240);
     // From 0 to 1 every two seconds.
     property <float> phase: root.moving ? mod(animation-tick(), 2s) / 2s : 1;
     // The fall takes the first half, and accelerates.
     property <float> fall: min(root.phase * 2, 1);
-    vertical-stretch: 1;
     drawing := Rectangle {
         width: 512 * root.unit;
         height: 240 * root.unit;
@@ -49,5 +52,34 @@ export component CopyingScene {
             width: 100%;
             height: 100%;
         }
+    }
+}
+
+// Illustrations are decorative: screen readers ignore them.
+export component Scene {
+    in property <Picture> picture;
+    in property <length> height-limit: 320px;
+    if root.picture == Picture.copying: CopyingScene {
+        width: 100%;
+        height: 100%;
+    }
+    if root.picture != Picture.copying: Image {
+        property <length> unit: min(root.width / 512, min(root.height, root.height-limit) / 240);
+        source: root.picture == Picture.nothing ? (Theme.dark ? @image-url("images/nothing-dark.svg") : @image-url("images/nothing.svg"))
+            : root.picture == Picture.one ? @image-url("images/one.svg")
+            : root.picture == Picture.two ? @image-url("images/two.svg")
+            : root.picture == Picture.several ? @image-url("images/several.svg")
+            : root.picture == Picture.searching ? @image-url("images/searching.svg")
+            : root.picture == Picture.setup ? (Theme.dark ? @image-url("images/setup-dark.svg") : @image-url("images/setup.svg"))
+            : root.picture == Picture.same ? @image-url("images/same.svg")
+            : root.picture == Picture.done ? (Theme.dark ? @image-url("images/done-dark.svg") : @image-url("images/done.svg"))
+            : root.picture == Picture.partial ? (Theme.dark ? @image-url("images/partial-dark.svg") : @image-url("images/partial.svg"))
+            : root.picture == Picture.lost ? (Theme.dark ? @image-url("images/lost-dark.svg") : @image-url("images/lost.svg"))
+            : root.picture == Picture.full ? (Theme.dark ? @image-url("images/full-dark.svg") : @image-url("images/full.svg"))
+            : root.picture == Picture.mixed ? (Theme.dark ? @image-url("images/mixed-dark.svg") : @image-url("images/mixed.svg"))
+            : (Theme.dark ? @image-url("images/unreadable-dark.svg") : @image-url("images/unreadable.svg"));
+        width: 512 * self.unit;
+        height: 240 * self.unit;
+        y: parent.height - self.height;
     }
 }

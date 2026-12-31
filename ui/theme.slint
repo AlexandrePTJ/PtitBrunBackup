@@ -18,6 +18,7 @@ export global Theme {
     out property <color> success: dark ? #8FD6A8 : #0F6338;
     out property <color> warning: dark ? #F2B866 : #8A4B00;
     out property <color> focus: dark ? #8FD0EA : #0A5A7A;
+    out property <color> separator: dark ? #46565E : #D5C6BA;
     out property <color> primary: dark ? #EDC463 : #3A2115;
     out property <color> primary-hover: dark ? #F3D280 : #55382A;
     out property <color> primary-pressed: dark ? #D9AE4C : #24130B;
@@ -27,7 +28,8 @@ export global Theme {
     out property <length> title-bar-height: 44px;
     out property <length> max-content-width: 640px;
 
-    public function toggle-dark() {
-        Palette.color-scheme = root.dark ? ColorScheme.light : ColorScheme.dark;
+    // Overrides the setting of Windows, to check the dark theme.
+    public function force-dark(dark: bool) {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
     }
 }

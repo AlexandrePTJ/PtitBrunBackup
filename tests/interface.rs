@@ -1,4 +1,4 @@
-//! Tests of the windows with simulated disks, by clicking on their buttons. Nothing is displayed.
+//! Tests of the window with simulated disks, by clicking on their buttons. Nothing is displayed.
 
 use std::cell::Cell;
 use std::fs;
@@ -11,7 +11,7 @@ use i_slint_backend_testing::ElementHandle;
 use ptitbrun_backup::engine::config::{Config, Disk, LanguageChoice};
 use ptitbrun_backup::engine::state::State;
 use ptitbrun_backup::platform::fake::FakePlatform;
-use ptitbrun_backup::ui::{App, Dialog, Outcome, Paths};
+use ptitbrun_backup::ui::{App, CardIcon, Page, Paths, SettingsRow};
 use slint::platform::WindowEvent;
 use slint::{ComponentHandle, Model, ModelRc};
 use tempfile::TempDir;
@@ -34,6 +34,8 @@ impl Fixture {
         prepare(dir.path());
         i_slint_backend_testing::init_no_event_loop();
         let (app, pick) = start(dir.path(), language);
+        // Tall enough to show all the settings: hidden elements cannot be clicked.
+        app.main.window().set_size(slint::PhysicalSize::new(560, 1400));
         Self { app, dir, pick }
     }
 
@@ -64,30 +66,46 @@ impl Fixture {
         }
     }
 
-    fn wait_connected(&self, count: usize) {
-        self.wait("disks", |app| {
-            app.main.get_disks().iter().filter(|d| d.connected).count() == count
-        });
+    fn wait_title(&self, title: &str) {
+        self.wait(title, |app| app.main.get_state_title() == title);
     }
 
     fn click(&self, label: &str) {
         click(&self.app.main, label);
     }
 
-    fn click_settings(&self, label: &str) {
-        click(&self.app.settings, label);
-    }
-
     fn back_up(&self) {
         self.click("Back up");
-        self.wait("end of the backup", |app| !app.main.get_running());
+        self.wait_end();
+    }
+
+    fn wait_end(&self) {
+        self.wait("end of the backup", |app| !app.main.get_busy());
+    }
+
+    fn wait_question(&self, title: &str) {
+        self.wait(title, |app| {
+            app.main.get_page() == Page::Question && app.main.get_question_title() == title
+        });
     }
 
     fn pick_folder(&self, relative: &str) {
         self.pick.set(Some(self.path(relative)));
-        self.click_settings("Add a folder…");
+        self.click("Add a folder…");
         self.app.tick();
-        assert!(!self.app.settings.get_picking());
+        assert!(!self.app.main.get_picking());
+    }
+
+    fn close_window(&self) {
+        self.app.main.window().dispatch_event(WindowEvent::CloseRequested);
+    }
+
+    fn buttons(&self) -> Vec<String> {
+        self.app.main.get_buttons().iter().map(|b| b.text.into()).collect()
+    }
+
+    fn sentence(&self) -> String {
+        self.app.main.get_state_sentence().into()
     }
 }
 
@@ -121,29 +139,47 @@ fn shows(window: &impl ComponentHandle, text: &str) -> bool {
     ElementHandle::find_by_accessible_label(window, text).next().is_some()
 }
 
-fn list<T: Clone + 'static>(model: ModelRc<T>) -> Vec<T> {
-    model.iter().collect()
+fn names(rows: ModelRc<SettingsRow>) -> Vec<String> {
+    rows.iter().map(|row| row.name.into()).collect()
 }
+
+const ONE: &str = "ONE\u{a0}(E:) is connected";
+const BOTH: &str = "ONE\u{a0}(E:) and TWO\u{a0}(F:) are connected";
+const NONE: &str = "Connect a disk";
+const SAFE: &str = "Your files are safe";
 
 #[test]
 fn not_configured() {
     let f = Fixture::new("en-US", |_| {});
     f.app.tick();
-    assert!(!f.app.main.get_can_back_up());
-    assert!(f.app.main.get_can_configure());
-    assert_eq!(f.app.main.get_message(), "Open the settings to choose the folders and the disks.");
+    let title = "Your folders and disks still need to be chosen";
+    assert_eq!(f.app.main.get_state_title(), title);
+    assert_eq!(f.buttons(), ["Open settings"]);
+    f.click("Open settings");
+    assert_eq!(f.app.main.get_page(), Page::Settings);
 }
 
 #[test]
 fn no_disk_connected() {
     let f = Fixture::configured(&[]);
     f.app.tick();
-    assert!(!f.app.main.get_can_back_up());
-    assert_eq!(f.app.main.get_message(), "Connect a backup disk to start: ONE, TWO");
-    let disks = list(f.app.main.get_disks());
-    assert_eq!(disks.len(), 2);
-    assert!(disks.iter().all(|d| !d.connected && d.detail == "not connected"));
-    assert_eq!(disks[0].age, "Last backup: never");
+    assert_eq!(f.app.main.get_state_title(), NONE);
+    assert!(f.buttons().is_empty());
+    assert_eq!(f.app.main.get_waiting(), "No backup yet");
+}
+
+#[test]
+fn time_to_back_up() {
+    let f = Fixture::new("en-US", |dir| {
+        configure(dir);
+        let mut state = State::default();
+        let days = |n| chrono::Local::now() - chrono::Duration::days(n);
+        state.set_last_backup("ONE", days(21));
+        state.set_last_backup("TWO", days(65));
+        state.save(&dir.join("settings/state.toml")).unwrap();
+    });
+    assert_eq!(f.app.main.get_state_title(), "It is time to back up");
+    assert_eq!(f.app.main.get_waiting(), "Latest backups:\nONE 3 weeks ago, TWO 2 months ago");
 }
 
 #[test]
@@ -152,13 +188,12 @@ fn connection_and_disconnection_are_detected_in_time() {
     f.app.tick();
     // `wait` fails after 5 seconds, the limit of the specification.
     fs::create_dir(f.path("disks/ONE")).unwrap();
-    f.wait_connected(1);
-    assert!(f.app.main.get_can_back_up());
-    let disk = &list(f.app.main.get_disks())[0];
-    assert_eq!((disk.name.as_str(), disk.detail.as_str()), ("ONE (E:)", "410 GB free"));
+    f.wait_title(ONE);
+    assert_eq!(f.sentence(), "Never backed up, 410 GB free");
+    assert_eq!(f.buttons(), ["Back up"]);
     fs::remove_dir(f.path("disks/ONE")).unwrap();
-    f.wait_connected(0);
-    assert!(!f.app.main.get_can_back_up());
+    f.wait_title(NONE);
+    assert!(f.buttons().is_empty());
 }
 
 #[test]
@@ -170,26 +205,20 @@ fn unauthorized_and_duplicate_disks_are_not_used() {
         }
         fs::write(dir.join("disks/CLONE/.volume-id"), "ONE").unwrap();
     });
-    f.wait("the duplicate", |app| {
-        list(app.main.get_disks())[0].detail.starts_with("Two connected disks")
-    });
-    assert!(!f.app.main.get_can_back_up());
+    f.wait_title("Two disks cannot be told apart");
+    assert!(f.sentence().starts_with("CLONE\u{a0}(E:) and ONE\u{a0}(F:) have"));
+    assert!(f.buttons().is_empty());
 }
 
 #[test]
 fn backup_of_one_disk_out_of_two() {
     let f = Fixture::configured(&["ONE"]);
-    f.wait_connected(1);
+    f.wait_title(ONE);
     f.back_up();
-    let results = list(f.app.main.get_results());
-    assert_eq!(results.len(), 1);
-    assert_eq!(results[0].outcome, Outcome::Success);
-    assert!(!results[0].has_details);
-    assert_eq!(
-        list(f.app.main.get_reminders()),
-        ["Remember TWO too, it was not connected. Last backup: never."]
-    );
-    assert_eq!(list(f.app.main.get_disks())[0].age, "Last backup: today");
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+    let sentence = "Backup to ONE successful. Eject the disk before unplugging it.";
+    assert_eq!(f.sentence(), sentence);
+    assert_eq!(f.buttons(), ["Close"]);
     assert!(f.path("disks/ONE/PtitBrunBackup/Documents/a.txt").exists());
     // Remembered at the next launch.
     let state = State::load(&f.path("settings/state.toml"));
@@ -197,97 +226,238 @@ fn backup_of_one_disk_out_of_two() {
 }
 
 #[test]
+fn result_stays_until_a_disk_is_connected() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    f.back_up();
+    fs::rename(f.path("disks/ONE"), f.path("pc/unplugged")).unwrap();
+    // Longer than the interval between two lists of disks.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(2500) {
+        f.app.tick();
+        assert_eq!(f.app.main.get_state_title(), SAFE);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    fs::create_dir(f.path("disks/TWO")).unwrap();
+    f.wait_title("TWO\u{a0}(E:) is connected");
+    assert_eq!(f.buttons(), ["Back up"]);
+}
+
+#[test]
 fn backup_of_two_disks() {
     let f = Fixture::configured(&["ONE", "TWO"]);
-    f.wait_connected(2);
+    f.wait_title(BOTH);
     f.back_up();
-    let results = list(f.app.main.get_results());
-    assert!(results.iter().all(|r| r.outcome == Outcome::Success));
-    assert_eq!(results.len(), 2);
-    assert!(list(f.app.main.get_reminders()).is_empty());
+    let sentence = "Backup to ONE and TWO successful. Eject the disks before unplugging them.";
+    assert_eq!(f.sentence(), sentence);
     assert!(f.path("disks/TWO/PtitBrunBackup/Documents/a.txt").exists());
+}
+
+fn write_all(f: &Fixture, folder: &str, text: &str) {
+    for n in 0..50 {
+        fs::write(f.path(&format!("pc/{folder}/{n}.txt")), text).unwrap();
+    }
 }
 
 /// Fifty backed-up files, all modified.
 fn with_massive_change() -> Fixture {
     let f = Fixture::configured(&["ONE", "TWO"]);
-    f.wait_connected(2);
-    let write_all = |text: &str| {
-        for n in 0..50 {
-            fs::write(f.path(&format!("pc/Documents/{n}.txt")), text).unwrap();
-        }
-    };
-    write_all("1");
-    f.back_up();
-    write_all("22");
+    f.wait_title(BOTH);
+    write_all(&f, "Documents", "1");
     f.click("Back up");
-    f.wait("the question", |app| app.main.get_dialog() == Dialog::Massive);
+    f.wait_end();
+    // Starts again without waiting for a disk to be connected.
+    write_all(&f, "Documents", "22");
+    f.app.main.invoke_run(ptitbrun_backup::ui::Command::BackUp);
+    f.wait_question("Many files have changed in Documents");
     f
 }
 
 #[test]
 fn massive_change_is_asked_for_each_disk() {
     let f = with_massive_change();
-    assert_eq!(f.app.main.get_dialog_title(), "Many changes for ONE");
-    let line = &list(f.app.main.get_dialog_lines())[0];
-    assert!(line.contains("50 of the 51 files"), "{line}");
+    let about = |disk: &str| f.app.main.get_question_sentence().starts_with(disk);
+    assert!(f.app.main.get_question_sentence().contains("50 of the 51 files"));
+    assert!(about("On ONE,") && !f.app.main.get_can_open_settings());
     f.click("Do not back up");
-    f.wait("the second question", |app| app.main.get_dialog_title() == "Many changes for TWO");
-    f.wait("the second question", |app| app.main.get_dialog() == Dialog::Massive);
+    f.wait("the second question", |app| {
+        app.main.get_page() == Page::Question
+            && app.main.get_question_sentence().starts_with("On TWO,")
+    });
     f.click("Continue anyway");
-    f.wait("the end", |app| !app.main.get_running());
-    let results = list(f.app.main.get_results());
-    assert_eq!(results[0].outcome, Outcome::Failure);
-    assert!(results[0].text.contains("as you asked"));
-    assert_eq!(results[1].outcome, Outcome::Success);
+    f.wait("the end", |app| app.main.get_page() == Page::State && !app.main.get_busy());
+    assert_eq!(f.app.main.get_state_title(), "Your files are safe on TWO, not on ONE");
+    let cards: Vec<_> = f.app.main.get_cards().iter().collect();
+    assert_eq!(cards[0].icon, CardIcon::Warning);
+    assert_eq!(cards[0].detail, "Nothing was backed up, as you asked");
+    assert_eq!((cards[1].icon, cards[1].name.as_str()), (CardIcon::Success, "TWO"));
+    let copy = |disk| f.path(&format!("disks/{disk}/PtitBrunBackup/Documents/0.txt"));
+    assert_eq!(fs::read_to_string(copy("ONE")).unwrap(), "1");
+    assert_eq!(fs::read_to_string(copy("TWO")).unwrap(), "22");
+}
+
+/// Two folders with unusual changes on the same disk.
+fn with_two_questions() -> Fixture {
+    let f = Fixture::new("en-US", |dir| {
+        configure(dir);
+        let path = dir.join("settings/config.toml");
+        let mut config = Config::load(&path).ok().unwrap();
+        config.add_folder(&dir.join("pc/Photos"), &[]).unwrap();
+        config.save(&path).unwrap();
+        fs::create_dir(dir.join("disks/ONE")).unwrap();
+    });
+    f.wait_title(ONE);
+    write_all(&f, "Documents", "1");
+    write_all(&f, "Photos", "1");
+    f.back_up();
+    write_all(&f, "Documents", "22");
+    for n in 0..50 {
+        fs::remove_file(f.path(&format!("pc/Photos/{n}.txt"))).unwrap();
+    }
+    f.app.main.invoke_run(ptitbrun_backup::ui::Command::BackUp);
+    f.wait_question("Many files have changed in Documents");
+    f
+}
+
+#[test]
+fn one_refused_folder_leaves_the_disk_untouched() {
+    let f = with_two_questions();
+    f.click("Continue anyway");
+    assert_eq!(f.app.main.get_question_title(), "The Photos folder is now empty");
+    assert_eq!(f.app.main.get_page(), Page::Question);
+    f.click("Do not back up");
+    f.wait_title("Nothing was backed up, as you asked");
+    assert_eq!(f.sentence(), "Your previous backup is untouched.");
+    let copy = |file| f.path(&format!("disks/ONE/PtitBrunBackup/{file}"));
+    assert_eq!(fs::read_to_string(copy("Documents/0.txt")).unwrap(), "1");
+    assert!(copy("Photos/0.txt").exists());
+}
+
+#[test]
+fn refusing_the_first_folder_asks_nothing_more() {
+    let f = with_two_questions();
+    f.click("Do not back up");
+    assert_eq!(f.app.main.get_page(), Page::State);
+    f.wait_title("Nothing was backed up, as you asked");
+}
+
+#[test]
+fn accepting_every_folder_backs_up() {
+    let f = with_two_questions();
+    f.click("Continue anyway");
+    f.click("Continue anyway");
+    f.wait_title(SAFE);
+    assert!(!f.path("disks/ONE/PtitBrunBackup/Photos/0.txt").exists());
 }
 
 #[test]
 fn closing_during_a_backup_needs_confirmation() {
     let f = with_massive_change();
-    let request_close = || f.app.main.window().dispatch_event(WindowEvent::CloseRequested);
-
     // Changing one's mind brings back the question that was displayed.
-    request_close();
-    assert_eq!(f.app.main.get_dialog(), Dialog::Closing);
+    f.close_window();
+    assert!(f.app.main.get_stop_asked());
+    assert_eq!(f.app.main.get_stop_sentence(), "Nothing has been copied yet.");
     f.click("Keep backing up");
-    assert_eq!(f.app.main.get_dialog(), Dialog::Massive);
-    assert!(f.app.main.get_running());
+    assert!(!f.app.main.get_stop_asked());
+    assert_eq!(f.app.main.get_page(), Page::Question);
 
-    request_close();
+    f.app.main.show().unwrap();
+    f.close_window();
     f.click("Stop and close");
-    assert_eq!(f.app.main.get_message(), "Stopping…");
-    f.wait("the end", |app| !app.main.get_running());
-    let results = list(f.app.main.get_results());
-    assert!(results.iter().all(|r| r.text == "Backup interrupted."));
+    assert_eq!(f.app.main.get_state_title(), "Stopping…");
+    assert!(f.app.main.window().is_visible());
+    f.wait_title("Backup stopped at your request");
+    assert_eq!(f.sentence(), "Your previous backup is untouched.");
+    assert!(!f.app.main.window().is_visible());
     let copy = f.path("disks/ONE/PtitBrunBackup/Documents/0.txt");
     assert_eq!(fs::read_to_string(copy).unwrap(), "1");
+}
+
+/// Large enough to act before the end of the copy.
+fn with_large_copy() -> Fixture {
+    let f = Fixture::configured(&["ONE"]);
+    fs::write(f.path("pc/Documents/large.bin"), vec![7u8; 300 << 20]).unwrap();
+    f.wait_title(ONE);
+    f
+}
+
+#[test]
+fn stopping_the_copy_keeps_the_window_open() {
+    let f = with_large_copy();
+    f.app.main.show().unwrap();
+    f.click("Back up");
+    f.wait("the copy", |app| app.main.get_progress() > 0.0);
+    assert_eq!(f.app.main.get_state_title(), "Backing up to ONE…");
+    f.click("Stop");
+    assert!(f.app.main.get_stop_sentence().contains("If you stop now"));
+    f.click("Stop the backup");
+    f.wait_title("Backup stopped at your request");
+    assert_eq!(f.sentence(), "It is incomplete. Start again when you can.");
+    assert_eq!(f.buttons(), ["Back up again"]);
+    assert!(f.app.main.window().is_visible());
+    assert!(!f.path("disks/ONE/PtitBrunBackup/Documents/large.bin").exists());
+}
+
+#[test]
+fn a_backup_that_ends_removes_the_question() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    f.click("Back up");
+    f.click("Stop");
+    assert!(f.app.main.get_stop_asked());
+    f.wait_title(SAFE);
+    assert!(!f.app.main.get_stop_asked());
+}
+
+#[test]
+fn buttons_behind_the_question_do_nothing() {
+    let f = with_massive_change();
+    f.close_window();
+    f.click("Do not back up");
+    assert_eq!(f.app.main.get_page(), Page::Question);
+    f.click("Stop and close");
+    f.wait_end();
 }
 
 /// The window must keep answering while a large file is copied.
 #[test]
 fn window_stays_responsive_during_a_large_copy() {
-    let f = Fixture::configured(&["ONE"]);
-    fs::write(f.path("pc/Documents/large.bin"), vec![7u8; 300 << 20]).unwrap();
-    f.wait_connected(1);
+    let f = with_large_copy();
     f.click("Back up");
     let mut slowest = Duration::ZERO;
     let mut values = Vec::new();
-    while f.app.main.get_running() {
+    while f.app.main.get_busy() {
         let start = Instant::now();
         f.app.tick();
         slowest = slowest.max(start.elapsed());
-        values.push(f.app.main.get_progress());
+        if f.app.main.get_busy() {
+            values.push(f.app.main.get_progress());
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(slowest < Duration::from_millis(100), "blocked for {slowest:?}");
     assert!(values.is_sorted());
     assert!(values.iter().any(|v| *v > 0.1 && *v < 0.9), "no intermediate progress");
-    assert_eq!(list(f.app.main.get_results())[0].outcome, Outcome::Success);
+    assert_eq!(f.app.main.get_state_title(), SAFE);
 }
 
 #[test]
-fn problems_are_listed_in_the_details() {
+fn button_returns_when_a_lost_disk_is_connected_again() {
+    let f = with_large_copy();
+    f.click("Back up");
+    f.wait("the copy", |app| app.main.get_progress() > 0.0);
+    fs::remove_dir_all(f.path("disks/ONE")).unwrap();
+    f.wait_title("The backup stopped");
+    assert!(f.sentence().starts_with("ONE is no longer connected."));
+    f.wait("the disconnection", |app| app.main.get_waiting().starts_with("Waiting for ONE…"));
+    assert!(f.buttons().is_empty());
+    fs::create_dir(f.path("disks/ONE")).unwrap();
+    f.wait_title(ONE);
+    assert_eq!(f.buttons(), ["Back up"]);
+}
+
+#[test]
+fn items_not_copied_are_listed() {
     let f = Fixture::new("en-US", |dir| {
         configure(dir);
         let path = dir.join("settings/config.toml");
@@ -297,40 +467,63 @@ fn problems_are_listed_in_the_details() {
         fs::remove_dir(dir.join("pc/Photos")).unwrap();
         fs::create_dir(dir.join("disks/ONE")).unwrap();
     });
-    f.wait_connected(1);
+    f.wait_title(ONE);
     f.back_up();
-    let result = &list(f.app.main.get_results())[0];
-    assert_eq!(result.outcome, Outcome::Warning);
-    assert_eq!(result.text, "Backup finished, but 1 item was not copied.");
-    f.click("Details");
-    assert_eq!(f.app.main.get_dialog(), Dialog::Details);
-    let lines = list(f.app.main.get_dialog_lines());
-    assert!(lines[0].ends_with("Photos: folder not found"), "{lines:?}");
-    f.click("Close");
-    assert_eq!(f.app.main.get_dialog(), Dialog::None);
+    assert_eq!(f.app.main.get_state_title(), "Almost everything is safe");
+    assert_eq!(f.sentence(), "On ONE, 1 item was not copied. Everything else was.");
+    assert_eq!(f.buttons(), ["See the list", "Back up again"]);
+    f.click("See the list");
+    assert_eq!(f.app.main.get_page(), Page::List);
+    assert_eq!(f.app.main.get_list_title(), "1 item was not copied");
+    let rows: Vec<_> = f.app.main.get_list_rows().iter().collect();
+    assert_eq!((rows[0].name.as_str(), rows[1].name.as_str()), ("Folder not found", "Photos"));
+    assert_eq!(rows[1].detail, f.path("pc").to_str().unwrap());
+    f.click("Back");
+    assert_eq!(f.app.main.get_page(), Page::State);
+    // The list can start a backup too.
+    f.click("See the list");
+    f.click("Back up again");
+    f.wait_end();
+    assert_eq!(f.app.main.get_page(), Page::State);
+}
+
+#[test]
+#[cfg(unix)]
+fn ignored_links_do_not_spoil_a_success() {
+    let f = Fixture::configured(&["ONE"]);
+    std::os::unix::fs::symlink("/", f.path("pc/Documents/link")).unwrap();
+    f.wait_title(ONE);
+    f.back_up();
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+    assert!(f.sentence().ends_with("1 shortcut to another folder was not followed."));
+    assert_eq!(f.buttons(), ["See the list", "Close"]);
+    f.click("See the list");
+    assert_eq!(f.app.main.get_list_title(), "1 shortcut was not followed");
 }
 
 #[test]
 fn authorizing_two_disks_connected_in_turn() {
     let f = Fixture::new("en-US", |dir| fs::create_dir(dir.join("disks/ONE")).unwrap());
     f.click("Settings");
-    assert!(!f.app.main.get_can_configure());
-    f.wait("disk ONE", |app| app.settings.get_disks().row_count() == 1);
-    f.click_settings("Use this disk ONE (E:)");
-    assert!(list(f.app.settings.get_disks())[0].authorized);
+    assert!(!f.app.main.get_can_open_settings());
+    f.wait("disk ONE", |app| app.main.get_other_disks().row_count() == 1);
+    f.click("Add ONE\u{a0}(E:)");
+    assert_eq!(names(f.app.main.get_disks()), ["ONE\u{a0}(E:)"]);
 
     fs::remove_dir(f.path("disks/ONE")).unwrap();
     fs::create_dir(f.path("disks/TWO")).unwrap();
-    f.wait("disk TWO", |app| app.settings.get_disks().row_count() == 2);
-    f.click_settings("Use this disk TWO (E:)");
+    f.wait("disk TWO", |app| app.main.get_other_disks().row_count() == 1);
+    assert_eq!(f.app.main.get_disks().row_data(0).unwrap().detail, "Not connected");
+    f.click("Add TWO\u{a0}(E:)");
     f.pick_folder("pc/Documents");
-    f.click_settings("Save");
+    f.click("Save");
 
     let config = f.config();
     let ids: Vec<_> = config.disks.iter().map(|d| d.volume_id.as_str()).collect();
     assert_eq!(ids, ["ONE", "TWO"]);
     assert_eq!(config.folders[0].destination, "Documents");
-    assert!(f.app.main.get_can_back_up() && f.app.main.get_can_configure());
+    assert_eq!(f.app.main.get_state_title(), "TWO\u{a0}(E:) is connected");
+    assert!(f.app.main.get_can_open_settings());
 }
 
 #[test]
@@ -339,56 +532,67 @@ fn cancelling_settings_changes_nothing() {
     let before = f.config();
     f.click("Settings");
     f.pick_folder("pc/Photos");
-    f.click_settings("Remove ONE");
-    assert_eq!(f.app.settings.get_folders().row_count(), 2);
-    assert_eq!(f.app.settings.get_disks().row_count(), 1);
-    f.click_settings("Cancel");
+    f.click("Remove ONE");
+    assert_eq!(names(f.app.main.get_folders()), ["Documents", "Photos"]);
+    assert_eq!(names(f.app.main.get_disks()), ["TWO"]);
+    f.click("Cancel");
     assert_eq!(f.config(), before);
+    assert_eq!(f.app.main.get_page(), Page::State);
     // The next opening starts again from the saved settings.
     f.click("Settings");
-    assert_eq!(f.app.settings.get_folders().row_count(), 1);
-    f.app.settings.window().dispatch_event(WindowEvent::CloseRequested);
-    assert!(f.app.main.get_can_configure());
-    assert_eq!(f.config(), before);
+    assert_eq!(f.app.main.get_folders().row_count(), 1);
+    assert_eq!(f.app.main.get_disks().row_count(), 2);
+}
+
+#[test]
+fn removing_a_folder() {
+    let f = Fixture::configured(&[]);
+    f.click("Settings");
+    f.click("Remove Documents");
+    f.click("Save");
+    assert!(f.config().folders.is_empty());
+    assert_eq!(f.buttons(), ["Open settings"]);
 }
 
 #[test]
 fn rejections_are_explained() {
     let f = Fixture::configured(&["ONE", "OTHER"]);
-    f.wait_connected(1);
+    f.wait_title(ONE);
     fs::create_dir_all(f.path("pc/Documents/Quotes")).unwrap();
     fs::create_dir_all(f.path("disks/OTHER/Stuff")).unwrap();
     f.click("Settings");
     let expect = |text: &str| {
-        let message = f.app.settings.get_message();
+        let message = f.app.main.get_folder_notice();
         assert!(message.contains(text), "{message:?} does not contain {text:?}");
     };
     f.pick_folder("pc/Documents/Quotes");
-    expect("is already backed up with");
+    expect("The Quotes folder was not added: it is already included in Documents.");
+    f.pick_folder("pc/Documents");
+    expect("Documents is already in the list.");
     f.pick_folder("pc");
-    expect("which is already in the list");
+    expect("it contains Documents, which is already in the list");
     f.pick_folder("disks/ONE");
-    expect("is on a backup disk");
-    assert_eq!(f.app.settings.get_folders().row_count(), 1);
+    expect("it is on a backup disk");
+    assert_eq!(f.app.main.get_folders().row_count(), 1);
 
     f.pick_folder("disks/OTHER/Stuff");
-    assert_eq!(f.app.settings.get_message(), "");
-    f.click_settings("Use this disk OTHER (F:)");
-    expect("Choose another disk");
-    assert_eq!(list(f.app.settings.get_disks()).iter().filter(|d| d.authorized).count(), 2);
+    assert_eq!(f.app.main.get_folder_notice(), "");
+    f.click("Add OTHER\u{a0}(F:)");
+    assert!(f.app.main.get_disk_notice().contains("Choose another disk"));
+    assert_eq!(f.app.main.get_disks().row_count(), 2);
 }
 
 #[test]
 fn language_follows_the_pc_by_default() {
     let f = Fixture::new("fr-CA", |_| {});
-    assert!(shows(&f.app.main, "Sauvegarder"));
-    assert!(f.app.main.get_message().starts_with("Ouvrez les réglages"));
+    assert!(shows(&f.app.main, "Réglages"));
+    assert!(f.app.main.get_state_title().starts_with("Il reste à choisir"));
 }
 
 #[test]
 fn unsupported_language_falls_back_to_english() {
     let f = Fixture::new("de-DE", |_| {});
-    assert!(shows(&f.app.main, "Back up"));
+    assert!(shows(&f.app.main, "Settings"));
 }
 
 #[test]
@@ -396,29 +600,26 @@ fn choosing_a_language() {
     let f = Fixture::configured(&[]);
     f.click("Settings");
     f.pick_folder("pc/Photos");
-    f.app.settings.set_language(2);
-    f.app.settings.invoke_language_selected(2);
+    f.click("Français");
 
-    // Both windows change at once, including the texts built from data.
-    assert!(shows(&f.app.main, "Sauvegarder"));
-    assert!(shows(&f.app.settings, "Enregistrer"));
-    assert_eq!(list(f.app.main.get_disks())[0].detail, "non branché");
-    assert_eq!(f.app.settings.get_language(), 2);
+    // Everything changes at once, including the texts built from data.
+    assert!(shows(&f.app.main, "Enregistrer"));
+    assert_eq!(f.app.main.get_disks().row_data(0).unwrap().detail, "Pas branché");
+    assert_eq!(f.app.main.get_language(), 2);
 
     // Cancelling keeps the language but not the added folder.
-    f.click_settings("Annuler");
+    f.click("Annuler");
+    assert_eq!(f.app.main.get_state_title(), "Branchez un disque");
     assert_eq!(f.config().language, LanguageChoice::Fr);
     assert_eq!(f.config().folders.len(), 1);
 
     // Persists at the next launch, although the PC is in English.
     let (next, _) = start(f.dir.path(), "en-US");
-    assert!(shows(&next.main, "Sauvegarder"));
-
-    // Back to automatic.
+    next.main.window().set_size(slint::PhysicalSize::new(560, 1400));
     click(&next.main, "Réglages");
-    assert_eq!(next.settings.get_language(), 2);
-    next.settings.invoke_language_selected(0);
-    assert!(shows(&next.main, "Back up"));
+    assert_eq!(next.main.get_language(), 2);
+    click(&next.main, "Automatique");
+    assert!(shows(&next.main, "Save"));
     assert_eq!(f.config().language, LanguageChoice::Auto);
 }
 
@@ -426,8 +627,8 @@ fn choosing_a_language() {
 fn saving_settings_keeps_the_chosen_language() {
     let f = Fixture::configured(&[]);
     f.click("Settings");
-    f.app.settings.invoke_language_selected(2);
-    f.click_settings("Enregistrer");
+    f.click("Français");
+    f.click("Enregistrer");
     assert_eq!(f.config().language, LanguageChoice::Fr);
 }
 
@@ -439,21 +640,21 @@ fn unreadable_settings() {
     });
     let file = f.path("settings/config.toml");
     let intact = || fs::read_to_string(&file).unwrap() == "damaged [";
-    assert!(f.app.main.get_message().starts_with("The settings cannot be read."));
-    assert!(!f.app.main.get_can_back_up());
+    assert_eq!(f.app.main.get_state_title(), "The settings cannot be read");
+    assert_eq!(f.buttons(), ["Open settings"]);
 
     // The language only changes for this session.
     f.click("Settings");
-    f.app.settings.invoke_language_selected(2);
-    assert!(shows(&f.app.main, "Sauvegarder"));
+    f.click("Français");
     assert!(intact());
-    f.click_settings("Annuler");
+    f.click("Annuler");
+    assert_eq!(f.app.main.get_state_title(), "Les réglages sont illisibles");
     assert!(intact());
 
     // Saving is the explicit action that replaces the file, which is kept aside.
     f.click("Réglages");
-    assert!(f.app.settings.get_message().contains("L’enregistrement les remplacera"));
-    f.click_settings("Enregistrer");
+    assert!(f.app.main.get_notice().contains("L’enregistrement les remplacera"));
+    f.click("Enregistrer");
     assert_eq!(f.config().language, LanguageChoice::Fr);
     assert_eq!(fs::read_to_string(f.path("settings/config.damaged")).unwrap(), "damaged [");
 }
