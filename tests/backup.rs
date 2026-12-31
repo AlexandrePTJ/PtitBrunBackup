@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use chrono::{DateTime, Local, TimeZone};
 use ptitbrun_backup::engine::config::Folder;
 use ptitbrun_backup::engine::report::{DiskReport, Failure, Reason};
-use ptitbrun_backup::engine::run::{Event, Job, MassiveChange, Observer, Step, Target, run};
+use ptitbrun_backup::engine::run::{
+    Decision, DiskSummary, Event, FolderSummary, Job, MassiveChange, Observer, Step, Target, run,
+};
 use ptitbrun_backup::engine::{ARCHIVE_DIR, BACKUP_DIR, CONFIG_FILE, TEMP_SUFFIX};
 use tempfile::TempDir;
 
@@ -21,6 +23,8 @@ struct Probe<'a> {
     questions: RefCell<Vec<(String, Vec<MassiveChange>)>>,
     /// Whether to accept a massive change on a disk.
     answer: Box<dyn Fn(&str) -> bool + 'a>,
+    summaries: RefCell<Vec<DiskSummary>>,
+    decide: Box<dyn Fn(&DiskSummary) -> Decision + 'a>,
     on_step: StepHook<'a>,
 }
 
@@ -30,6 +34,8 @@ impl Default for Probe<'_> {
             events: RefCell::default(),
             questions: RefCell::default(),
             answer: Box::new(|disk| panic!("unexpected question about {disk}")),
+            summaries: RefCell::default(),
+            decide: Box::new(|_| Decision::Start),
             on_step: Box::new(|_, _| {}),
         }
     }
@@ -44,6 +50,11 @@ impl Observer for Probe<'_> {
         assert!(!self.events.borrow().iter().any(copying), "asked after the first copy");
         self.questions.borrow_mut().push((disk.to_owned(), changes.to_vec()));
         (self.answer)(disk)
+    }
+    fn review(&self, disks: &[DiskSummary]) -> Vec<Decision> {
+        assert_eq!(*self.events.borrow(), [Event::Analyzing], "asked after the first copy");
+        self.summaries.borrow_mut().extend_from_slice(disks);
+        disks.iter().map(|disk| (self.decide)(disk)).collect()
     }
     fn step(&self, step: Step, source: &Path) {
         (self.on_step)(step, source);
@@ -641,4 +652,175 @@ fn each_disk_announces_its_number_of_files() {
         })
         .collect();
     assert_eq!(started, [("one", 2), ("two", 1)]);
+}
+
+#[test]
+fn review_counts_files_for_each_folder_and_disk() {
+    let mut setup = Setup::new();
+    let photos = setup.dir.path().join("pc/Photos");
+    fs::create_dir(&photos).unwrap();
+    setup.job.folders.push(Folder { source: photos.clone(), destination: "Photos".into() });
+    for name in ["same", "changed", "deleted 1", "deleted 2"] {
+        setup.write(name, "1");
+    }
+    let second = setup.job.targets.pop().unwrap();
+    setup.run_ok();
+    setup.job.targets.push(second);
+    setup.write("changed", "22");
+    setup.write("sub/new", "333");
+    fs::remove_file(setup.doc("deleted 1")).unwrap();
+    fs::remove_file(setup.doc("deleted 2")).unwrap();
+    let probe = Probe::default();
+    setup.run_with(&probe);
+
+    let summaries = probe.summaries.borrow();
+    let docs = setup.job.folders[0].source.clone();
+    let counts = |folder: &PathBuf, new_files, changed_files, deleted_files, bytes| FolderSummary {
+        folder: folder.clone(),
+        new_files,
+        changed_files,
+        deleted_files,
+        bytes,
+    };
+    assert_eq!(summaries[0].folders, [counts(&docs, 1, 1, 2, 5), counts(&photos, 0, 0, 0, 0)]);
+    assert_eq!(summaries[1].folders, [counts(&docs, 3, 0, 0, 6), counts(&photos, 0, 0, 0, 0)]);
+    let first = &summaries[0];
+    assert_eq!((first.name.as_str(), first.volume_id.as_str()), ("one", "id-one"));
+    assert_eq!((first.files_to_copy(), first.deleted_files(), first.bytes()), (2, 2, 5));
+    assert!(!first.is_up_to_date() && first.folders[1].is_up_to_date());
+}
+
+#[test]
+fn nothing_is_written_before_or_without_the_decision() {
+    let setup = Setup::new();
+    setup.write("a.txt", "a");
+    let decide = |disk: &DiskSummary| {
+        assert!(!setup.backup_dir("one").exists() && !setup.backup_dir("two").exists());
+        if disk.name == "one" { Decision::Cancel } else { Decision::DiskLost }
+    };
+    let probe = Probe { decide: Box::new(decide), ..Probe::default() };
+    let reports = setup.run_with(&probe);
+    assert_eq!(reports[0].failure, Some(Failure::Cancelled));
+    assert_eq!(reports[1].failure, Some(Failure::DiskLost));
+    assert!(!setup.backup_dir("one").exists() && !setup.backup_dir("two").exists());
+}
+
+#[test]
+fn only_disks_that_can_be_backed_up_are_reviewed() {
+    let mut setup = Setup::new();
+    setup.write("a.txt", "0123456789");
+    setup.job.targets[0].free_bytes = 9;
+    let probe = Probe::default();
+    let reports = setup.run_with(&probe);
+    let names: Vec<_> = probe.summaries.borrow().iter().map(|d| d.name.clone()).collect();
+    assert_eq!(names, ["two"]);
+    assert_eq!(reports[0].failure, Some(Failure::NotEnoughSpace { missing_bytes: 1 }));
+    assert!(reports[1].is_success());
+}
+
+/// The user may take a long time to decide.
+#[test]
+fn files_changed_during_the_review() {
+    let setup = Setup::with_one_disk();
+    setup.write("deleted.txt", "old");
+    setup.run_ok();
+    for name in ["changed.txt", "deleted.txt"] {
+        setup.write(name, "version 2");
+    }
+    let decide = |_: &DiskSummary| {
+        setup.write("changed.txt", "a longer version 3");
+        setup.write("added.txt", "too late");
+        fs::remove_file(setup.doc("deleted.txt")).unwrap();
+        Decision::Start
+    };
+    let probe = Probe { decide: Box::new(decide), ..Probe::default() };
+    let reports = setup.run_with(&probe);
+    assert!(reports[0].is_success(), "{reports:#?}");
+    let copy = setup.copy("one");
+    assert_eq!(copy["changed.txt"], "a longer version 3");
+    assert_eq!(copy["deleted.txt"], "old");
+    assert!(!copy.contains_key("added.txt"));
+    setup.run_ok();
+    assert_eq!(setup.copy("one"), setup.source());
+}
+
+#[test]
+fn disk_unplugged_during_the_review() {
+    let setup = Setup::new();
+    setup.write("a.txt", "a");
+    // As on Windows, where nothing can be created under a missing drive.
+    let root = setup.dir.path().join("one");
+    let decide = |_: &DiskSummary| {
+        if root.is_dir() {
+            fs::remove_dir(&root).unwrap();
+            fs::write(&root, "").unwrap();
+        }
+        Decision::Start
+    };
+    let probe = Probe { decide: Box::new(decide), ..Probe::default() };
+    let reports = setup.run_with(&probe);
+    assert_eq!(reports[0].failure, Some(Failure::DiskLost));
+    assert!(reports[1].is_success());
+}
+
+#[test]
+fn folder_disappearing_during_the_review_is_never_a_success() {
+    let mut setup = Setup::with_one_disk();
+    let photos = setup.dir.path().join("pc/Photos");
+    fs::create_dir(&photos).unwrap();
+    for name in ["old.jpg", "p.jpg"] {
+        fs::write(photos.join(name), "p").unwrap();
+    }
+    setup.job.folders.push(Folder { source: photos.clone(), destination: "Photos".into() });
+    setup.write("a.txt", "a");
+    setup.run_ok();
+    setup.write("a.txt", "aa");
+    fs::write(photos.join("new.jpg"), "new").unwrap();
+    fs::remove_file(photos.join("old.jpg")).unwrap();
+    let moved = setup.dir.path().join("pc/Moved");
+    let decide = |_: &DiskSummary| {
+        fs::rename(&photos, &moved).unwrap();
+        Decision::Start
+    };
+    let probe = Probe { decide: Box::new(decide), ..Probe::default() };
+    let report = setup.run_with(&probe).remove(0);
+    assert_eq!((report.failure, report.copied_files), (None, 1));
+    assert_eq!(report.missing_folders, std::slice::from_ref(&photos));
+    // Not even the deletions seen before are applied.
+    assert!(setup.backup_dir("one").join("Photos/old.jpg").exists());
+    assert_eq!(probe.events.borrow().last(), Some(&Event::Progress { done: 5, total: 5 }));
+}
+
+#[test]
+fn folder_disappearing_during_its_copy_is_reported_once() {
+    let setup = Setup::with_one_disk();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        setup.write(name, "text");
+    }
+    let docs = setup.job.folders[0].source.clone();
+    let moved = setup.dir.path().join("pc/Moved");
+    let on_step = |step, _: &Path| {
+        if step == Step::Rename {
+            let _ = fs::rename(&docs, &moved);
+        }
+    };
+    let probe = Probe { on_step: Box::new(on_step), ..Probe::default() };
+    let report = setup.run_with(&probe).remove(0);
+    assert_eq!((report.failure, report.copied_files), (None, 1));
+    assert_eq!(report.missing_folders, std::slice::from_ref(&docs));
+    assert!(report.issues.is_empty());
+}
+
+#[test]
+fn losing_the_only_folder_during_the_review_does_not_count() {
+    let setup = Setup::with_one_disk();
+    setup.write("a.txt", "a");
+    let decide = |_: &DiskSummary| {
+        fs::remove_dir_all(&setup.job.folders[0].source).unwrap();
+        Decision::Start
+    };
+    let probe = Probe { decide: Box::new(decide), ..Probe::default() };
+    assert_eq!(setup.run_with(&probe)[0].failure, Some(Failure::NoFolderFound));
+    let completed = |e: &Event| matches!(e, Event::DiskCompleted { .. });
+    assert!(!probe.events.borrow().iter().any(completed));
 }

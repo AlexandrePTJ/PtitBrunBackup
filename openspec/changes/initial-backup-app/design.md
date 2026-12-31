@@ -57,10 +57,18 @@ The engine receives paths, a clock and a cancellation signal. It runs in a dedic
 ### Analyze, then execute
 1. **Analysis**, without writing: a single scan of the sources, then of the copy on each connected disk, producing one plan per disk (to copy, to archive, errors, bytes).
 2. **Checks** per disk: missing folders, massive change, free space. A rejected disk is set aside and the others continue.
-3. **Execution** of the plans, one disk after the other.
-4. **Finalization** of each disk as soon as its plan ends: purge, configuration copy, recording its date.
+3. **Review**: the interface shows the plans and the engine waits, for as long as needed. The answer is given per disk: start, cancel, or lost.
+4. **Execution** of the plans, one disk after the other.
+5. **Finalization** of each disk as soon as its plan ends: purge, configuration copy, recording its date.
 
-All disks are analyzed before the first copy so that confirmations are grouped and the user can then walk away. The downside is that the plan of the second disk may be out of date: source metadata is read again when copying, and a file that has since disappeared is ignored until the next backup.
+All disks are analyzed before the first copy so that questions and the review are grouped, and the user can walk away once the copy has started. The downside is that the plan of the second disk may be out of date: source metadata is read again when copying, and a file that has since disappeared is ignored until the next backup.
+
+The review makes this delay unlimited, hence three precautions:
+- When the user starts the copy, the interface checks that each disk still has the identifier and the drive letter that were compared. Otherwise another disk could be written.
+- A disk unplugged during the review does not come back into it, since it may have been changed elsewhere.
+- A source folder that can no longer be found is reported as missing. Its files used to be ignored one by one, as deleted files are, and the backup looked successful.
+
+A file deleted, then restored during the review still has its copy moved to `_Archive`; the next backup copies it again.
 
 A directory that cannot be read is excluded from the plan: its content must never be interpreted as deleted.
 

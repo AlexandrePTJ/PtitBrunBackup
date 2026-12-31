@@ -22,7 +22,7 @@ use super::worker::{Backup, Message};
 use super::{Command, MainWindow, Page, SettingsRow, Texts, Theme, texts};
 use crate::engine::config::{Config, Disk, FolderRejection, LanguageChoice, Unreadable};
 use crate::engine::fsutil::is_within;
-use crate::engine::run::{Event, MassiveChange};
+use crate::engine::run::{DiskSummary, Event, MassiveChange};
 use crate::engine::state::State;
 use crate::platform::{DiskStatus, Language, Platform, Volume, disk_status};
 
@@ -91,10 +91,22 @@ struct Running {
     copying: Copying,
     estimate: Estimate,
     question: Option<Question>,
+    /// What will be copied, until the user starts the copy.
+    review: Option<Review>,
+    /// Whether there was something to review.
+    had_changes: bool,
     /// The user asked to stop, and must confirm.
     stop_asked: Option<Stop>,
     /// The user confirmed. The backup ends as soon as it can.
     stopping: Option<Stop>,
+}
+
+struct Review {
+    disks: Vec<DiskSummary>,
+    /// Identifiers of the disks unplugged since the search.
+    lost: Vec<String>,
+    /// No disk is left: the backup is about to end.
+    is_over: bool,
 }
 
 /// Unusual changes on a disk, asked one folder after the other.
@@ -172,6 +184,8 @@ impl App {
         on!(main.on_run, |app, command| app.run_command(command));
         on!(main.on_stop, |app| app.ask_to_stop(Stop::Backup));
         on!(main.on_answer, |app, accepted| app.answer(accepted));
+        on!(main.on_start_copy, |app| app.start_copy());
+        on!(main.on_cancel_review, |app| app.abandon_review());
         on!(main.on_answer_stop, |app, accepted| app.answer_stop(accepted));
         on!(main.on_leave_list, |app| app.data.borrow_mut().list_shown = false);
         on!(main.on_add_folder, |app| app.pick_folder());
@@ -186,7 +200,8 @@ impl App {
         let weak = Rc::downgrade(self);
         self.main.window().on_close_requested(move || {
             let Some(app) = weak.upgrade() else { return CloseRequestResponse::HideWindow };
-            if app.data.borrow().running.is_none() {
+            // Nothing has been copied yet: there is nothing to ask.
+            if app.abandon_review() || app.data.borrow().running.is_none() {
                 return CloseRequestResponse::HideWindow;
             }
             app.close();
@@ -244,6 +259,8 @@ impl App {
             copying: Copying::default(),
             estimate: Estimate::default(),
             question: None,
+            review: None,
+            had_changes: false,
             stop_asked: None,
             stopping: None,
         });
@@ -262,6 +279,14 @@ impl App {
                 Ok(Message::Finished(reports)) => Some(reports),
                 Ok(Message::Confirm { disk, changes }) => {
                     running.question = Some(Question { disk, changes, current: 0 });
+                    changed = true;
+                    continue;
+                }
+                Ok(Message::Review(disks)) => {
+                    running.had_changes = true;
+                    let mut review = Review { disks, lost: Vec::new(), is_over: false };
+                    review.remove_lost_disks(&data.volumes, &running.backup);
+                    running.review = Some(review);
                     changed = true;
                     continue;
                 }
@@ -303,9 +328,10 @@ impl App {
             };
             let quitting = running.stopping == Some(Stop::Application);
             let started = std::mem::take(&mut running.started);
+            let had_changes = running.had_changes;
             data.running = None;
             data.end = Some(match finished {
-                Some(reports) => End::Reports { reports, started },
+                Some(reports) => End::Reports { reports, started, had_changes },
                 None => End::Crashed,
             });
             if quitting {
@@ -317,11 +343,36 @@ impl App {
 
     /// Closes the window, after a question if a backup is running.
     fn close(&self) {
-        if self.data.borrow().running.is_some() {
+        if !self.abandon_review() && self.data.borrow().running.is_some() {
             self.ask_to_stop(Stop::Application);
         } else {
             let _ = self.main.hide();
         }
+    }
+
+    /// Starts the copy that has just been reviewed.
+    fn start_copy(&self) {
+        let mut data = self.data.borrow_mut();
+        let Some(running) = &mut data.running else { return };
+        let Some(review) = running.review.take_if(|r| !r.is_over) else { return };
+        // The first disk may take a few seconds to answer.
+        if let Some(disk) = review.disks.first() {
+            running.copying.disk = disk.name.clone();
+            running.copying.files = disk.files_to_copy();
+        }
+        running.backup.start_copy(review.lost);
+    }
+
+    /// Goes back to the start if the user was reviewing what will be copied. Returns whether this
+    /// was the case.
+    fn abandon_review(&self) -> bool {
+        let mut data = self.data.borrow_mut();
+        let running = data.running.take_if(|r| r.review.is_some());
+        if let Some(running) = &running {
+            // It ends by itself, without writing anything.
+            running.backup.cancel();
+        }
+        running.is_some()
     }
 
     fn ask_to_stop(&self, stop: Stop) {
@@ -336,6 +387,14 @@ impl App {
     }
 
     fn answer_stop(&self, accepted: bool) {
+        let stop = self.data.borrow().running.as_ref().and_then(|r| r.stop_asked);
+        // The search may have ended while the question was shown.
+        if accepted && stop.is_some() && self.abandon_review() {
+            if stop == Some(Stop::Application) {
+                let _ = self.main.hide();
+            }
+            return;
+        }
         if let Some(running) = &mut self.data.borrow_mut().running
             && let Some(stop) = running.stop_asked.take()
             && accepted
@@ -544,6 +603,8 @@ impl App {
         main.set_files(view.files);
         main.set_current_file(view.current_file);
         main.set_time_left(view.time_left);
+        update_model(&main.get_review_rows(), view.rows, |model| main.set_review_rows(model));
+        main.set_review_note(view.note);
         main.set_picture(view.picture);
         update_model(&main.get_cards(), view.cards, |model| main.set_cards(model));
         main.set_two_columns(view.two_columns);
@@ -658,10 +719,28 @@ impl App {
 
 impl Running {
     fn phase(&self) -> screen::Running<'_> {
-        match self.started.last() {
+        match &self.review {
             _ if self.stopping.is_some() => screen::Running::Stopping,
-            Some(_) => screen::Running::Copying(&self.copying),
+            Some(review) => screen::Running::Review(&review.disks),
+            None if self.had_changes => screen::Running::Copying(&self.copying),
+            // Without any change, what remains to be done is too short to be shown.
             None => screen::Running::Searching(&self.disks),
+        }
+    }
+}
+
+impl Review {
+    /// A disk unplugged for a moment may have been changed elsewhere: it does not come back.
+    fn remove_lost_disks(&mut self, volumes: &[Volume], backup: &Backup) {
+        let is_connected = |disk: &DiskSummary| volumes.iter().any(|v| v.id == disk.volume_id);
+        let lost = self.disks.iter().filter(|d| !is_connected(d)).map(|d| d.volume_id.clone());
+        self.lost.extend(lost);
+        if self.disks.iter().any(is_connected) {
+            self.disks.retain(is_connected);
+        } else if !self.is_over {
+            // The result tells it.
+            self.is_over = true;
+            backup.start_copy(std::mem::take(&mut self.lost));
         }
     }
 }
@@ -670,6 +749,7 @@ impl Data {
     fn page(&self) -> Page {
         match &self.running {
             Some(running) if running.question.is_some() => Page::Question,
+            Some(running) if running.review.is_some() => Page::Review,
             Some(_) => Page::State,
             None if self.draft.is_some() => Page::Settings,
             None if self.list_shown => Page::List,
@@ -689,6 +769,11 @@ impl Data {
             }
         }
         self.volumes = volumes;
+        if let Some(running) = &mut self.running
+            && let Some(review) = &mut running.review
+        {
+            review.remove_lost_disks(&self.volumes, &running.backup);
+        }
     }
 
     fn forget_end(&mut self) {

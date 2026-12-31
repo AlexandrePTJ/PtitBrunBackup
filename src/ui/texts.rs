@@ -10,10 +10,10 @@ use slint::SharedString;
 use super::screen::{
     BackupResult, Copying, Date, DiskResult, Extent, Next, Screen, Verdict, listed,
 };
-use super::{ActionButton, Card, CardIcon, Command, ListRow, Picture, Texts};
+use super::{ActionButton, Card, CardIcon, Command, ListRow, Picture, ReviewRow, Texts};
 use crate::engine::config::FolderRejection;
 use crate::engine::report::{DiskReport, Failure, Reason};
-use crate::engine::run::MassiveChange;
+use crate::engine::run::{DiskSummary, FolderSummary, MassiveChange};
 use crate::platform::Volume;
 
 fn count(n: usize) -> i32 {
@@ -102,6 +102,9 @@ pub struct StateView {
     pub files: SharedString,
     pub current_file: SharedString,
     pub time_left: SharedString,
+    /// What will be copied, by folder or by disk.
+    pub rows: Vec<ReviewRow>,
+    pub note: SharedString,
     pub picture: Picture,
     pub cards: Vec<Card>,
     pub two_columns: bool,
@@ -179,6 +182,10 @@ pub fn state_view(texts: &Texts, screen: &Screen, now: DateTime<Local>) -> State
                 ..StateView::default()
             }
         }
+        Screen::Review { disks, retention_days } => StateView {
+            note: texts.invoke_retention(i32::try_from(*retention_days).unwrap_or(i32::MAX)),
+            ..review(texts, disks)
+        },
         Screen::Copying(copying) => StateView {
             title: texts.invoke_copying(disk_name(texts, &copying.disk)),
             files: files(texts, copying),
@@ -200,6 +207,73 @@ pub fn state_view(texts: &Texts, screen: &Screen, now: DateTime<Local>) -> State
             ..StateView::default()
         },
         Screen::Ended { result, next, has_list } => ended(texts, result, next, *has_list),
+    }
+}
+
+fn review(texts: &Texts, disks: &[(DiskSummary, Option<Volume>)]) -> StateView {
+    let [(disk, _)] = disks else {
+        let rows = disks.iter().map(|(disk, volume)| {
+            let name = match volume {
+                Some(volume) => volume_label(texts, volume),
+                None => disk_name(texts, &disk.name),
+            };
+            let to_copy = disk.files_to_copy();
+            let details = [
+                (to_copy > 0).then(|| texts.invoke_to_copy(count(to_copy), number(texts, to_copy))),
+                deleted(texts, disk.deleted_files()),
+            ];
+            review_row(texts, name, details, to_copy, disk.bytes())
+        });
+        return StateView {
+            title: texts.invoke_review_disks(),
+            sentence: texts.invoke_review_disks_help(),
+            rows: rows.collect(),
+            ..StateView::default()
+        };
+    };
+    let rows = disk.folders.iter().map(|folder: &FolderSummary| {
+        let (new, changed) = (folder.new_files, folder.changed_files);
+        let details = [
+            (new > 0).then(|| texts.invoke_new_files(count(new), number(texts, new))),
+            (changed > 0)
+                .then(|| texts.invoke_changed_files(count(changed), number(texts, changed))),
+            deleted(texts, folder.deleted_files),
+        ];
+        let name = folder_name(&folder.folder);
+        review_row(texts, name, details, folder.files_to_copy(), folder.bytes)
+    });
+    let name = disk_name(texts, &disk.name);
+    let free = size(texts, disk.free_bytes);
+    let (title, sentence) = match disk.files_to_copy() {
+        0 => (texts.invoke_review_no_file(name), texts.invoke_free_space(free)),
+        files => (
+            texts.invoke_review_files(count(files), number(texts, files), name),
+            texts.invoke_review_size(size(texts, disk.bytes()), free),
+        ),
+    };
+    StateView { title, sentence, rows: rows.collect(), ..StateView::default() }
+}
+
+fn deleted(texts: &Texts, files: usize) -> Option<SharedString> {
+    (files > 0).then(|| texts.invoke_deleted_files(count(files), number(texts, files)))
+}
+
+fn review_row(
+    texts: &Texts,
+    name: SharedString,
+    details: impl IntoIterator<Item = Option<SharedString>>,
+    files_to_copy: usize,
+    bytes: u64,
+) -> ReviewRow {
+    let details: Vec<_> = details.into_iter().flatten().collect();
+    ReviewRow {
+        name,
+        detail: if details.is_empty() {
+            texts.invoke_up_to_date()
+        } else {
+            details.join(", ").into()
+        },
+        size: if files_to_copy > 0 { size(texts, bytes) } else { SharedString::new() },
     }
 }
 
@@ -285,14 +359,18 @@ fn ended(texts: &Texts, result: &BackupResult, next: &Next, has_list: bool) -> S
     let mut view = StateView::default();
     let mut back_up_again = true;
     match result {
-        BackupResult::Success { disks, links, another } => {
+        BackupResult::Success { disks, links, up_to_date, another } => {
             let disks: Vec<_> = disks.iter().map(|d| disk_name(texts, d)).collect();
             let done = names(texts, &disks);
-            view.title = texts.invoke_safe();
-            view.sentence = if disks.len() == 1 {
-                texts.invoke_safe_help(done)
-            } else {
-                texts.invoke_safe_several_help(done)
+            (view.title, view.sentence) = match (disks.len(), up_to_date) {
+                (1, false) => (texts.invoke_safe(), texts.invoke_safe_help(done)),
+                (_, false) => (texts.invoke_safe(), texts.invoke_safe_several_help(done)),
+                (1, true) => {
+                    (texts.invoke_disk_up_to_date(done), texts.invoke_disk_up_to_date_help())
+                }
+                (_, true) => {
+                    (texts.invoke_disks_up_to_date(), texts.invoke_disks_up_to_date_help())
+                }
             };
             if *links > 0 {
                 let links = texts.invoke_links_ignored(count(*links));
@@ -687,11 +765,66 @@ mod tests {
     }
 
     #[test]
+    fn review_of_one_disk() {
+        in_both_languages(|texts, french| {
+            let folder = |name: &str, new_files, changed_files, deleted_files, bytes| {
+                let folder = Path::new("pc").join(name);
+                FolderSummary { folder, new_files, changed_files, deleted_files, bytes }
+            };
+            let shown = |folders| {
+                let disk = DiskSummary {
+                    volume_id: "A".into(),
+                    name: "HOME".into(),
+                    free_bytes: 410 << 30,
+                    folders,
+                };
+                let screen = Screen::Review { disks: vec![(disk, None)], retention_days: 1 };
+                let view = state_view(texts, &screen, Local::now());
+                let row = |r: ReviewRow| format!("{}|{}|{}", r.name, r.detail, r.size);
+                let rows: Vec<_> = view.rows.into_iter().map(row).collect();
+                let text = format!("{}\n{}\n{}", view.title, view.sentence, rows.join("\n"));
+                (text.replace('\u{a0}', " "), view.note)
+            };
+            let (text, note) = shown(vec![
+                folder("Documents", 34, 12, 3, 240 << 20),
+                folder("Images", 1086, 0, 0, 1600 << 20),
+                folder("Music", 0, 0, 0, 0),
+            ]);
+            let expected = if french {
+                "1 132 fichiers à copier sur HOME\n1,8 Go à copier, 410 Go libres\n\
+                 Documents|34 nouveaux, 12 modifiés, 3 supprimés|240 Mo\n\
+                 Images|1 086 nouveaux|1,6 Go\nMusic|Déjà à jour|"
+            } else {
+                "1,132 files to copy to HOME\n1.8 GB to copy, 410 GB free\n\
+                 Documents|34 new, 12 changed, 3 deleted|240 MB\n\
+                 Images|1,086 new|1.6 GB\nMusic|Already up to date|"
+            };
+            assert_eq!(text, expected);
+            assert!(note.contains(if french { " 1 jour " } else { " 1 day." }), "{note}");
+
+            let (text, _) = shown(vec![folder("A", 1, 0, 1, 1), folder("B", 0, 0, 2, 0)]);
+            let expected = if french {
+                "1 fichier à copier sur HOME\n1 octet à copier, 410 Go libres\n\
+                 A|1 nouveau, 1 supprimé|1 octet\nB|2 supprimés|"
+            } else {
+                "1 file to copy to HOME\n1 byte to copy, 410 GB free\n\
+                 A|1 new, 1 deleted|1 byte\nB|2 deleted|"
+            };
+            assert_eq!(text, expected);
+            let (text, _) = shown(vec![folder("A", 0, 1, 0, 0)]);
+            assert!(text.contains(if french { "A|1 modifié|" } else { "A|1 changed|" }));
+        });
+    }
+
+    #[test]
     fn success_advises_ejecting() {
         in_both_languages(|texts, french| {
             for disks in 1..=3 {
                 let disks = vec!["HOME".to_owned(); disks];
-                let view = after(texts, BackupResult::Success { disks, links: 0, another: false });
+                let view = after(
+                    texts,
+                    BackupResult::Success { disks, links: 0, up_to_date: false, another: false },
+                );
                 assert!(view.sentence.contains(if french { "Éjectez" } else { "Eject" }));
                 assert!(view.cards.is_empty() && view.waiting.is_empty());
             }

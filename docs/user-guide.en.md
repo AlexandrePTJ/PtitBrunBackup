@@ -4,11 +4,13 @@
 
 1. Close Word, Outlook and your other applications: an open file may not be copied.
 2. Open PtitBrunBackup and connect a backup disk. Its name appears after a few seconds.
-3. Click **Back up**. You can walk away, but leave the disk connected: the PC will not go to sleep by
-   itself.
-4. Read the result:
+3. Click **Back up**. After a few minutes, the window shows what will be copied.
+4. Click **Start the backup**. You can now walk away, but leave the disk connected: the PC will not go
+   to sleep by itself.
+5. Read the result:
 
 - **Your files are safe**: everything is backed up. Eject the disk before unplugging it.
+- **Already up to date**: nothing had changed since the last backup. Eject the disk too.
 - **Almost everything is safe**: click **See the list** to know what was not copied and what to do,
   then **Back up again**.
 - **Another message**: the backup is not complete. The sentence below the title says what to do. Your
@@ -25,7 +27,7 @@ backup will stay untouched.
 ## Switching disks
 
 1. Eject and unplug the first disk (see below), then connect the second one.
-2. Wait until its name appears, then click **Back up**.
+2. Wait until its name appears, then click **Back up** and **Start the backup**.
 
 When no disk is connected, the window shows how old the backup of each one is. Keep one of them away
 from the PC, and avoid connecting both at the same time: an accident would then affect only one.

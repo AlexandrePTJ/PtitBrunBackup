@@ -45,6 +45,64 @@ pub struct MassiveChange {
     pub source_emptied: bool,
 }
 
+/// What a backup is about to do to the copy of a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderSummary {
+    pub folder: PathBuf,
+    pub new_files: usize,
+    pub changed_files: usize,
+    pub deleted_files: usize,
+    /// Size of the new and changed files.
+    pub bytes: u64,
+}
+
+/// What a backup is about to do to a disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskSummary {
+    pub volume_id: String,
+    pub name: String,
+    pub free_bytes: u64,
+    /// Without the folders that were not found.
+    pub folders: Vec<FolderSummary>,
+}
+
+impl FolderSummary {
+    pub fn files_to_copy(&self) -> usize {
+        self.new_files + self.changed_files
+    }
+
+    pub fn is_up_to_date(&self) -> bool {
+        self.files_to_copy() + self.deleted_files == 0
+    }
+}
+
+impl DiskSummary {
+    pub fn files_to_copy(&self) -> usize {
+        self.folders.iter().map(FolderSummary::files_to_copy).sum()
+    }
+
+    pub fn deleted_files(&self) -> usize {
+        self.folders.iter().map(|f| f.deleted_files).sum()
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.folders.iter().map(|f| f.bytes).sum()
+    }
+
+    pub fn is_up_to_date(&self) -> bool {
+        self.folders.iter().all(FolderSummary::is_up_to_date)
+    }
+}
+
+/// What to do with a disk after a review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Start,
+    Cancel,
+    /// The disk is no longer the one that was analyzed.
+    DiskLost,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Analyzing,
@@ -70,6 +128,9 @@ pub trait Observer {
     fn event(&self, event: Event);
     /// Asks whether to continue despite massive changes on a disk. Blocks until answered.
     fn confirm(&self, disk: &str, changes: &[MassiveChange]) -> bool;
+    /// Shows what is about to be done to the disks that can be backed up. Nothing has been written
+    /// yet. Blocks until decided, for each disk in the same order.
+    fn review(&self, disks: &[DiskSummary]) -> Vec<Decision>;
     /// Called before each step of a file replacement. Lets tests interrupt any of them.
     fn step(&self, _step: Step, _source: &Path) {}
 }
@@ -119,6 +180,8 @@ pub fn run(
         }
     }
 
+    review(job, &sources, &mut plans, cancel, observer);
+
     let sizes: Vec<u64> = plans.iter().map(|p| p.as_ref().map_or(0, DiskPlan::bytes)).collect();
     let total = sizes.iter().sum();
     let mut finished = 0;
@@ -159,15 +222,57 @@ pub fn run(
     reports
 }
 
+/// Sets aside the disks that must not be written after all.
+fn review(
+    job: &Job,
+    sources: &[Source],
+    plans: &mut [Result<DiskPlan, Failure>],
+    cancel: &AtomicBool,
+    observer: &dyn Observer,
+) {
+    let summaries: Vec<_> = job
+        .targets
+        .iter()
+        .zip(&*plans)
+        .filter_map(|(target, plan)| Some(summary(target, plan.as_ref().ok()?, sources)))
+        .collect();
+    if summaries.is_empty() || cancel.load(Ordering::Relaxed) {
+        return;
+    }
+    let mut decisions = observer.review(&summaries).into_iter();
+    for plan in plans.iter_mut().filter(|p| p.is_ok()) {
+        match decisions.next() {
+            Some(Decision::Start) => {}
+            Some(Decision::DiskLost) => *plan = Err(Failure::DiskLost),
+            Some(Decision::Cancel) | None => *plan = Err(Failure::Cancelled),
+        }
+    }
+}
+
+fn summary(target: &Target, plan: &DiskPlan, sources: &[Source]) -> DiskSummary {
+    let folders = plan.folders.iter().map(|(index, plan)| {
+        let changed_files = plan.copies.iter().filter(|c| c.replaces.is_some()).count();
+        FolderSummary {
+            folder: sources[*index].folder.source.clone(),
+            new_files: plan.copies.len() - changed_files,
+            changed_files,
+            deleted_files: plan.removals.len(),
+            bytes: plan.bytes(),
+        }
+    });
+    DiskSummary {
+        volume_id: target.volume_id.clone(),
+        name: target.name.clone(),
+        free_bytes: target.free_bytes,
+        folders: folders.collect(),
+    }
+}
+
 fn read_source<'a>(folder: &'a Folder, job: &Job, cancel: &AtomicBool) -> Source<'a> {
     let root = extended(&folder.source);
     // A drive letter can end up designating a backup disk: never back it up onto itself.
     let on_target = job.targets.iter().any(|t| is_within(&folder.source, &t.root));
-    let missing = on_target
-        || match fs::metadata(&root) {
-            Ok(metadata) => !metadata.is_dir(),
-            Err(e) => matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory),
-        };
+    let missing = on_target || is_missing(&root);
     let tree = (!missing).then(|| {
         let mut tree = scan(&root, cancel);
         // On the PC, these are files that happen to use our suffix.
@@ -177,6 +282,13 @@ fn read_source<'a>(folder: &'a Folder, job: &Job, cancel: &AtomicBool) -> Source
         tree
     });
     Source { folder, root, tree }
+}
+
+fn is_missing(folder: &Path) -> bool {
+    match fs::metadata(folder) {
+        Ok(metadata) => !metadata.is_dir(),
+        Err(e) => matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory),
+    }
 }
 
 fn new_report(target: &Target, sources: &[Source]) -> DiskReport {
@@ -296,7 +408,21 @@ impl Writer<'_> {
             let _ = fs::remove_file(path);
         }
         for (index, folder) in &plan.folders {
-            self.update_folder(&self.sources[*index], folder)?;
+            let source = &self.sources[*index];
+            let end = self.done + folder.bytes();
+            // It may have disappeared since the analysis. Its copy is then left as it is.
+            if !is_missing(&source.root) {
+                self.update_folder(source, folder)?;
+            }
+            if is_missing(&source.root) {
+                self.report.missing_folders.push(source.folder.source.clone());
+                self.done = end;
+                self.observer.event(Event::Progress { done: end, total: self.total });
+            }
+        }
+        let is_untouched = self.report.copied_files + self.report.archived_files == 0;
+        if is_untouched && self.report.missing_folders.len() == self.sources.len() {
+            return Err(Failure::NoFolderFound);
         }
         Ok(())
     }
@@ -352,6 +478,10 @@ impl Writer<'_> {
                     self.report.archived_files += usize::from(old.is_some());
                 }
                 Err(CopyError::Cancelled) => return Err(Failure::Cancelled),
+                // The whole folder is gone: `execute` reports it.
+                Err(CopyError::Vanished | CopyError::Source(_)) if is_missing(&source.root) => {
+                    return Ok(());
+                }
                 Err(CopyError::Vanished) => {}
                 Err(CopyError::Source(reason)) => {
                     self.report.issues.push(Issue { path: shown, reason });

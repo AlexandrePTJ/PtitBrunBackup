@@ -14,6 +14,6 @@ mod generated {
 
 pub use app::{App, FolderPicker, Paths};
 pub use generated::{
-    ActionButton, Card, CardIcon, Command, ListRow, MainWindow, Page, Picture, SettingsRow, Texts,
-    Theme,
+    ActionButton, Card, CardIcon, Command, ListRow, MainWindow, Page, Picture, ReviewRow,
+    SettingsRow, Texts, Theme,
 };

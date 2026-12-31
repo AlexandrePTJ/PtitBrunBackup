@@ -68,7 +68,7 @@ During a backup, the window SHALL show a search phase, then the current disk and
 
 #### Scenario: Search
 - **WHEN** the application is comparing files
-- **THEN** the window says that it is looking for changes, without a percentage
+- **THEN** the window says that it is looking for changes, without a percentage, and that it will then show what will be copied
 
 #### Scenario: Copy in progress
 - **WHEN** half of the volume to copy has been copied
@@ -82,8 +82,44 @@ During a backup, the window SHALL show a search phase, then the current disk and
 - **WHEN** the copy has lasted long enough to know its speed
 - **THEN** an approximate time left is shown, rounded to the minute; before that, none is shown
 
+### Requirement: Review before the copy
+After the search and any question about unusual changes, the window SHALL show what is about to be copied and wait for the user to start the copy or cancel. It SHALL show new, changed and deleted files and the size to copy, without zeros, and how long replaced or deleted files are kept. Disks that were refused or cannot be backed up SHALL NOT appear.
+
+#### Scenario: One disk
+- **WHEN** one disk needs 132 files, among them 34 new and 12 changed files of Documents, where 3 were deleted
+- **THEN** the title gives the 132 files and the disk, the sentence the size to copy and the free space, and each folder has its own line, such as "34 new, 12 changed, 3 deleted"
+
+#### Scenario: Several disks
+- **WHEN** several disks can be backed up
+- **THEN** a single review has one line per disk, with its files to copy, its deleted files and the size, or "Already up to date"
+
+#### Scenario: Only deleted files
+- **WHEN** files were deleted but none has to be copied
+- **THEN** the title says that there are no files to copy, and the deleted files are shown
+
+#### Scenario: Cancelling
+- **WHEN** the user cancels the review
+- **THEN** nothing is written and the window goes back to the connected disks
+
+#### Scenario: Closing during the review
+- **WHEN** the user closes the window during the review
+- **THEN** the application closes without a question and nothing is written
+
+#### Scenario: Disk unplugged during the review
+- **WHEN** a disk shown in the review is unplugged
+- **THEN** its line disappears and the result will say that it was not backed up
+- **AND** if no other disk is left, the window says at once that the disk is no longer connected
+
+#### Scenario: Nothing to do
+- **WHEN** every disk is already up to date and everything could be read
+- **THEN** there is no review, the window says that the disks are up to date and advises ejecting them, and the date of the last backup is updated
+
+#### Scenario: Not enough height
+- **WHEN** the lines do not fit
+- **THEN** the illustration disappears, then the lines scroll, and both buttons stay visible
+
 ### Requirement: Interrupting a backup
-The window SHALL offer to stop the backup during the search and the copy. Stopping and closing the window SHALL both require confirmation, and the backup SHALL continue while the question is shown.
+The window SHALL offer to stop the backup during the search and the copy. During these phases, stopping and closing the window SHALL both require confirmation, and the backup SHALL continue while the question is shown.
 
 #### Scenario: Stopping confirmed
 - **WHEN** the user asks to stop and confirms

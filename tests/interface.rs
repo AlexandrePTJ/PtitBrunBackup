@@ -77,11 +77,32 @@ impl Fixture {
 
     fn back_up(&self) {
         self.click("Back up");
+        self.wait("the search", |app| app.main.get_page() == Page::Review || !app.main.get_busy());
+        if self.app.main.get_page() == Page::Review {
+            self.click(START);
+        }
         self.wait_end();
     }
 
+    /// Starts the copy once the review is shown.
+    fn start_copy(&self) {
+        self.wait_review();
+        self.click(START);
+    }
+
+    fn wait_review(&self) {
+        self.wait("the review", |app| app.main.get_page() == Page::Review);
+    }
+
+    fn review_rows(&self) -> Vec<[String; 3]> {
+        let row = |r: ptitbrun_backup::ui::ReviewRow| [r.name, r.detail, r.size].map(Into::into);
+        self.app.main.get_review_rows().iter().map(row).collect()
+    }
+
     fn wait_end(&self) {
-        self.wait("end of the backup", |app| !app.main.get_busy());
+        self.wait("end of the backup", |app| {
+            app.main.get_page() == Page::State && !app.main.get_busy()
+        });
     }
 
     fn wait_question(&self, title: &str) {
@@ -180,6 +201,7 @@ const ONE: &str = "ONE\u{a0}(E:) is connected";
 const BOTH: &str = "ONE\u{a0}(E:) and TWO\u{a0}(F:) are connected";
 const NONE: &str = "Connect a disk";
 const SAFE: &str = "Your files are safe";
+const START: &str = "Start the backup";
 
 #[test]
 fn not_configured() {
@@ -297,8 +319,7 @@ fn with_massive_change() -> Fixture {
     let f = Fixture::configured(&["ONE", "TWO"]);
     f.wait_title(BOTH);
     write_all(&f, "Documents", "1");
-    f.click("Back up");
-    f.wait_end();
+    f.back_up();
     // Starts again without waiting for a disk to be connected.
     write_all(&f, "Documents", "22");
     f.app.main.invoke_run(ptitbrun_backup::ui::Command::BackUp);
@@ -318,7 +339,8 @@ fn massive_change_is_asked_for_each_disk() {
             && app.main.get_question_sentence().starts_with("On TWO,")
     });
     f.click("Continue anyway");
-    f.wait("the end", |app| app.main.get_page() == Page::State && !app.main.get_busy());
+    f.start_copy();
+    f.wait_end();
     assert_eq!(f.app.main.get_state_title(), "Your files are safe on TWO, not on ONE");
     let cards: Vec<_> = f.app.main.get_cards().iter().collect();
     assert_eq!(cards[0].icon, CardIcon::Warning);
@@ -379,6 +401,7 @@ fn accepting_every_folder_backs_up() {
     let f = with_two_questions();
     f.click("Continue anyway");
     f.click("Continue anyway");
+    f.start_copy();
     f.wait_title(SAFE);
     assert!(!f.path("disks/ONE/PtitBrunBackup/Photos/0.txt").exists());
 }
@@ -419,6 +442,7 @@ fn stopping_the_copy_keeps_the_window_open() {
     let f = with_large_copy();
     f.app.main.show().unwrap();
     f.click("Back up");
+    f.start_copy();
     f.wait("the copy", |app| app.main.get_progress() > 0.0);
     assert_eq!(f.app.main.get_state_title(), "Backing up to ONE…");
     f.click("Stop");
@@ -436,6 +460,7 @@ fn a_backup_that_ends_removes_the_question() {
     let f = Fixture::configured(&["ONE"]);
     f.wait_title(ONE);
     f.click("Back up");
+    f.start_copy();
     f.click("Stop");
     assert!(f.app.main.get_stop_asked());
     f.wait_title(SAFE);
@@ -457,6 +482,7 @@ fn buttons_behind_the_question_do_nothing() {
 fn window_stays_responsive_during_a_large_copy() {
     let f = with_large_copy();
     f.click("Back up");
+    f.start_copy();
     let mut slowest = Duration::ZERO;
     let mut values = Vec::new();
     while f.app.main.get_busy() {
@@ -478,6 +504,7 @@ fn window_stays_responsive_during_a_large_copy() {
 fn button_returns_when_a_lost_disk_is_connected_again() {
     let f = with_large_copy();
     f.click("Back up");
+    f.start_copy();
     f.wait("the copy", |app| app.main.get_progress() > 0.0);
     fs::remove_dir_all(f.path("disks/ONE")).unwrap();
     f.wait_title("The backup stopped");
@@ -729,6 +756,8 @@ fn backing_up_and_closing_with_the_keyboard() {
     f.settle();
     assert!(!f.app.main.global::<Theme>().get_keyboard());
     f.press(&[Key::Return]);
+    f.wait_review();
+    f.press(&[Key::Return]);
     f.wait_title(SAFE);
     assert!(f.app.main.global::<Theme>().get_keyboard());
     assert_eq!(f.buttons(), ["Close"]);
@@ -764,6 +793,8 @@ fn a_key_held_down_does_not_answer_a_question() {
 #[test]
 fn stopping_with_the_keyboard() {
     let f = with_large_copy();
+    f.press(&[Key::Return]);
+    f.wait_review();
     f.press(&[Key::Return]);
     f.wait("the copy", |app| app.main.get_progress() > 0.0);
     f.press(&[Key::Return]);
@@ -825,6 +856,8 @@ fn the_list_scrolls_and_closes_with_the_keyboard() {
     f.app.main.window().set_size(slint::PhysicalSize::new(560, 520));
     f.wait_title(ONE);
     f.press(&[Key::Return]);
+    f.wait_review();
+    f.press(&[Key::Return]);
     f.wait_title(SAFE);
     f.press(&[Key::Return]);
     assert_eq!(f.app.main.get_page(), Page::List);
@@ -879,10 +912,12 @@ fn the_pc_stays_awake_only_during_a_backup() {
     f.wait_title(ONE);
     assert!(awake.lock().unwrap().is_empty());
     f.click("Back up");
+    f.start_copy();
     f.wait("the copy", |app| app.main.get_progress() > 0.0);
-    assert_eq!(*awake.lock().unwrap(), [true]);
+    // Not while the user is reading what will be copied.
+    assert_eq!(*awake.lock().unwrap(), [true, false, true]);
     f.wait_title(SAFE);
-    f.wait("sleep allowed again", |_| *awake.lock().unwrap() == [true, false]);
+    f.wait("sleep allowed again", |_| *awake.lock().unwrap() == [true, false, true, false]);
 }
 
 #[test]
@@ -923,6 +958,7 @@ fn a_simulated_backup_can_be_followed_with_one_tiny_file() {
     let start = Instant::now();
     f.click("Back up");
     f.wait("the search", |app| app.main.get_searching());
+    f.start_copy();
     let values = std::cell::RefCell::new(Vec::new());
     f.wait("the end", |app| {
         let mut values = values.borrow_mut();
@@ -952,6 +988,7 @@ fn a_simulated_backup_stops_at_once() {
 fn a_simulated_disconnection_is_seen_at_once() {
     let f = with_simulated_duration(10);
     f.click("Back up");
+    f.start_copy();
     f.wait("the copy", |app| app.main.get_progress() > 0.0);
     fs::rename(f.path("disks/ONE"), f.path("pc/unplugged")).unwrap();
     let start = Instant::now();
@@ -970,6 +1007,7 @@ fn the_copy_shows_the_files_and_the_time_left() {
     (f.app, f.pick) = start_on(f.dir.path(), Arc::new(disks));
     f.wait_title(ONE);
     f.click("Back up");
+    f.start_copy();
     let mut seen = Vec::new();
     let mut time_left = false;
     let start = Instant::now();
@@ -992,4 +1030,179 @@ fn the_copy_shows_the_files_and_the_time_left() {
     // Nothing of it remains on the result.
     assert_eq!(f.app.main.get_files(), "");
     assert_eq!(f.app.main.get_time_left(), "");
+}
+
+/// `ONE` holds an earlier backup, `TWO` is empty if it is connected.
+fn with_changes(connected: &[&str]) -> Fixture {
+    let f = Fixture::configured(&["ONE"]);
+    for name in ["b.txt", "c.txt", "d.txt"] {
+        fs::write(f.path("pc/Documents").join(name), "hello").unwrap();
+    }
+    f.wait_title(ONE);
+    f.back_up();
+    for disk in connected.iter().filter(|d| **d != "ONE") {
+        fs::create_dir(f.path("disks").join(disk)).unwrap();
+        f.wait_title(BOTH);
+    }
+    fs::write(f.path("pc/Documents/a.txt"), vec![1u8; 2048]).unwrap();
+    fs::write(f.path("pc/Documents/new.txt"), vec![1u8; 1024]).unwrap();
+    fs::remove_file(f.path("pc/Documents/b.txt")).unwrap();
+    f.app.main.invoke_run(ptitbrun_backup::ui::Command::BackUp);
+    f.wait_review();
+    f
+}
+
+fn row(name: &str, detail: &str, size: &str) -> [String; 3] {
+    [name, detail, size].map(Into::into)
+}
+
+#[test]
+fn review_of_one_disk() {
+    let f = with_changes(&["ONE"]);
+    assert_eq!(f.app.main.get_state_title(), "2 files to copy to ONE");
+    assert_eq!(f.sentence(), "3 KB to copy, 410 GB free");
+    assert_eq!(f.review_rows(), [row("Documents", "1 new, 1 changed, 1 deleted", "3 KB")]);
+    let note = "Replaced or deleted files stay on the disk for 180 days.";
+    assert_eq!(f.app.main.get_review_note(), note);
+    assert!(!f.app.main.get_can_open_settings());
+    let copy = |name| f.path("disks/ONE/PtitBrunBackup/Documents").join(name);
+    assert!(copy("b.txt").exists() && !copy("new.txt").exists());
+    f.click(START);
+    f.wait_title(SAFE);
+    assert!(!copy("b.txt").exists() && copy("new.txt").exists());
+}
+
+#[test]
+fn review_of_two_disks() {
+    let f = with_changes(&["ONE", "TWO"]);
+    assert_eq!(f.app.main.get_state_title(), "Here is what will be copied");
+    assert_eq!(f.sentence(), "Each disk gets what it is missing.");
+    let first = row("ONE\u{a0}(E:)", "2 to copy, 1 deleted", "3 KB");
+    assert_eq!(f.review_rows(), [first, row("TWO\u{a0}(F:)", "4 to copy", "3 KB")]);
+    f.click(START);
+    f.wait_title(SAFE);
+    // One of them is already up to date.
+    fs::rename(f.path("disks/TWO/PtitBrunBackup"), f.path("pc/Moved")).unwrap();
+    f.app.main.invoke_run(ptitbrun_backup::ui::Command::BackUp);
+    f.wait_review();
+    assert_eq!(f.review_rows()[0], row("ONE\u{a0}(E:)", "Already up to date", ""));
+}
+
+#[test]
+fn cancelling_the_review_goes_back_to_the_start() {
+    let f = with_changes(&["ONE"]);
+    f.click("Cancel");
+    assert_eq!(f.app.main.get_page(), Page::State);
+    assert_eq!(f.app.main.get_state_title(), ONE);
+    assert_eq!(f.buttons(), ["Back up"]);
+    std::thread::sleep(Duration::from_millis(100));
+    f.app.tick();
+    assert_eq!(f.app.main.get_state_title(), ONE);
+    assert!(f.path("disks/ONE/PtitBrunBackup/Documents/b.txt").exists());
+    // The backup can be started again.
+    f.back_up();
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+}
+
+#[test]
+fn closing_during_the_review_asks_nothing() {
+    let f = with_changes(&["ONE"]);
+    f.app.main.show().unwrap();
+    f.close_window();
+    assert!(!f.app.main.get_stop_asked());
+    assert!(!f.app.main.window().is_visible());
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(f.path("disks/ONE/PtitBrunBackup/Documents/b.txt").exists());
+}
+
+#[test]
+fn closing_the_review_from_the_title_bar_asks_nothing() {
+    let f = with_changes(&["ONE"]);
+    f.app.main.show().unwrap();
+    f.app.main.invoke_request_close();
+    assert!(!f.app.main.get_stop_asked());
+    assert!(!f.app.main.window().is_visible());
+}
+
+#[test]
+fn nothing_to_copy() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    f.back_up();
+    let path = f.path("settings/state.toml");
+    let first = State::load(&path).last_backup("ONE").unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    f.app.main.invoke_run(ptitbrun_backup::ui::Command::BackUp);
+    f.wait_title("ONE is already up to date");
+    let help = "No files have changed since the last backup. Eject the disk before unplugging it.";
+    assert_eq!(f.sentence(), help);
+    assert_eq!(f.buttons(), ["Close"]);
+    assert!(State::load(&path).last_backup("ONE").unwrap() > first);
+
+    fs::create_dir(f.path("disks/TWO")).unwrap();
+    f.wait_title(BOTH);
+    f.back_up();
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+    f.app.main.invoke_run(ptitbrun_backup::ui::Command::BackUp);
+    f.wait_title("Your disks are already up to date");
+}
+
+#[test]
+fn only_deleted_files() {
+    let f = with_changes(&["ONE"]);
+    f.click(START);
+    f.wait_title(SAFE);
+    fs::remove_file(f.path("pc/Documents/c.txt")).unwrap();
+    f.app.main.invoke_run(ptitbrun_backup::ui::Command::BackUp);
+    f.wait_review();
+    assert_eq!(f.app.main.get_state_title(), "No files to copy to ONE");
+    assert_eq!(f.sentence(), "410 GB free");
+    assert_eq!(f.review_rows(), [row("Documents", "1 deleted", "")]);
+}
+
+#[test]
+fn unplugging_the_only_disk_ends_the_review() {
+    let f = with_changes(&["ONE"]);
+    fs::rename(f.path("disks/ONE"), f.path("pc/unplugged")).unwrap();
+    f.wait_title("The backup stopped");
+    assert!(f.sentence().starts_with("ONE is no longer connected."));
+    assert_eq!(f.app.main.get_page(), Page::State);
+    assert!(!f.path("disks/ONE").exists());
+}
+
+#[test]
+fn unplugging_one_disk_during_the_review_keeps_the_other() {
+    let f = with_changes(&["ONE", "TWO"]);
+    fs::rename(f.path("disks/ONE"), f.path("pc/unplugged")).unwrap();
+    f.wait_title("4 files to copy to TWO");
+    f.click(START);
+    f.wait_title("Your files are safe on TWO, not on ONE");
+}
+
+/// The drive letter is the same, but it is not the disk that was analyzed.
+#[test]
+fn a_disk_replaced_during_the_review_is_not_written() {
+    let f = with_changes(&["ONE"]);
+    fs::write(f.path("disks/ONE/.volume-id"), "OTHER").unwrap();
+    // Before the application notices.
+    f.click(START);
+    f.wait_title("The backup stopped");
+    assert!(f.path("disks/ONE/PtitBrunBackup/Documents/b.txt").exists());
+    assert!(!f.path("disks/ONE/PtitBrunBackup/Documents/new.txt").exists());
+}
+
+#[test]
+fn stopping_when_the_search_has_just_ended() {
+    let f = with_simulated_duration(2);
+    f.click("Back up");
+    f.click("Stop");
+    f.wait_review();
+    assert!(f.app.main.get_stop_asked());
+    // The buttons behind the question do nothing.
+    f.click(START);
+    assert_eq!(f.app.main.get_page(), Page::Review);
+    f.click("Stop the backup");
+    assert!(!f.app.main.get_stop_asked());
+    assert_eq!(f.app.main.get_state_title(), ONE);
+    assert!(!f.path("disks/ONE/PtitBrunBackup").exists());
 }

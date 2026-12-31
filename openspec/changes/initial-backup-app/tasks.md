@@ -54,6 +54,8 @@ The first interface was rejected. Tasks 6.3 to 6.12 replace it, following `desig
 - [x] 6.11 Remove the first interface and the prototype; verify that no unused text, image or component remains and that all tests pass
 - [ ] 6.12 Update the one-page user guides in English and French and the README; verify each step by following it in the application
 - [x] 6.13 Keep the PC awake during a backup only, and show the version in the settings; verify with tests
+- [x] 6.14 Show the files, the current one and the time left during a copy; verify with tests on the texts and on a simulated backup
+- [x] 6.15 Show what will be copied before the first copy, and say when everything is already up to date; verify with tests that nothing is written before the user agrees, cancelling, closing, a changed file, a missing folder, a disk unplugged or replaced, and both languages
 
 ## 7. Validation on Windows
 

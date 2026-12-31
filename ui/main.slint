@@ -2,11 +2,12 @@ import { ScrollView } from "std-widgets.slint";
 import { BalancedText, BigButton, KeyboardScroll, Label, LinkButton, ProgressBar, RadioCard, SmallButton, Title, TitleBar, WaitingFrame } from "controls.slint";
 import { Picture, Scene } from "scenes.slint";
 import { Theme } from "theme.slint";
-import { ActionButton, Card, CardIcon, Command, ListRow, SettingsRow } from "types.slint";
+import { ActionButton, Card, CardIcon, Command, ListRow, ReviewRow, SettingsRow } from "types.slint";
 
 export enum Page {
     state,
     question,
+    review,
     list,
     settings,
 }
@@ -269,6 +270,119 @@ component QuestionPage {
                 text: @tr("Continue anyway");
                 enabled: root.enabled;
                 clicked => { root.answer(true); }
+            }
+        }
+    }
+}
+
+// What will be copied. The goat leaves first when space is missing, then the list scrolls.
+component ReviewPage {
+    in property <string> title;
+    in property <string> sentence;
+    in property <[ReviewRow]> rows;
+    in property <string> note;
+    in property <bool> enabled: true;
+    callback start;
+    callback cancel;
+    property <bool> small: root.width < 500px - 2 * Theme.margin;
+
+    KeyboardScroll {
+        position <=> middle.content-y;
+        visible-size: middle.height;
+        total-size: middle.content-height;
+        VerticalLayout {
+            BalancedText {
+                text: root.title;
+                font-size: root.small ? 24px : 28px;
+                font-weight: 800;
+                line-height-factor: 0.88;
+            }
+            Rectangle { height: 2px; }
+            BalancedText {
+                text: root.sentence;
+                font-size: 17px;
+                color: Theme.secondary-text;
+            }
+            Rectangle { height: 10px; }
+            middle := ScrollView {
+                vertical-stretch: 1;
+                min-height: 0;
+                property <length> free: self.height - list.preferred-height;
+                content-width: self.width;
+                content-height: max(self.height, list.preferred-height);
+                if middle.free >= 64px: Image {
+                    accessible-role: none;
+                    source: @image-url("images/goat.svg");
+                    height: min(middle.free, 130px);
+                    width: self.height * 160 / 162;
+                    x: 28px;
+                    y: list.y - self.height;
+                }
+                list := VerticalLayout {
+                    y: middle.content-height - self.preferred-height;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    spacing: 8px;
+                    for row in root.rows: Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        HorizontalLayout {
+                            padding: 9px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Label {
+                                    min-width: 0;
+                                    text: row.name;
+                                    font-size: 17px;
+                                    font-weight: 800;
+                                }
+                                Label {
+                                    min-width: 0;
+                                    text: row.detail;
+                                }
+                            }
+                            if row.size != "": Label {
+                                text: row.size;
+                                font-size: 17px;
+                                font-weight: 800;
+                                vertical-alignment: center;
+                                horizontal-stretch: 0;
+                                wrap: no-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 10px; }
+            BalancedText {
+                text: root.note;
+                font-size: 16px;
+                color: Theme.secondary-text;
+            }
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                height: root.small ? 72px : 88px;
+                spacing: 12px;
+                BigButton {
+                    width: (root.width - 12px) * 0.3;
+                    secondary: true;
+                    font-size: root.small ? 18px : 20px;
+                    text: @tr("Cancel");
+                    enabled: root.enabled;
+                    clicked => { root.cancel(); }
+                }
+                BigButton {
+                    width: (root.width - 12px) * 0.7;
+                    font-size: root.small ? 22px : 26px;
+                    text: @tr("Start the backup");
+                    takes-focus: true;
+                    enabled: root.enabled;
+                    clicked => { root.start(); }
+                }
             }
         }
     }
@@ -607,6 +721,10 @@ export component MainWindow inherits Window {
     in property <string> question-normal;
     in property <float> question-share;
 
+    // Its title and sentence are those of the state.
+    in property <[ReviewRow]> review-rows;
+    in property <string> review-note;
+
     in property <string> list-title;
     in property <string> list-sentence;
     in property <[ListRow]> list-rows;
@@ -625,6 +743,8 @@ export component MainWindow inherits Window {
     callback run(Command);
     callback stop;
     callback answer(bool);
+    callback start-copy;
+    callback cancel-review;
     callback answer-stop(bool);
     callback leave-list;
     callback add-folder;
@@ -694,6 +814,17 @@ export component MainWindow inherits Window {
             share: root.question-share;
             enabled: !root.stop-asked;
             answer(accepted) => { root.answer(accepted); }
+        }
+        if root.page == Page.review: ReviewPage {
+            width: 100%;
+            height: 100%;
+            title: root.state-title;
+            sentence: root.state-sentence;
+            rows: root.review-rows;
+            note: root.review-note;
+            enabled: !root.stop-asked;
+            start => { root.start-copy(); }
+            cancel => { root.cancel-review(); }
         }
         if root.page == Page.list: ListPage {
             width: 100%;

@@ -146,7 +146,16 @@ fn wait(app: &App, what: &str, condition: impl Fn(&MainWindow) -> bool) {
 
 fn back_up(app: &App) {
     app.main.invoke_run(Command::BackUp);
+    if review(app) {
+        app.main.invoke_start_copy();
+    }
     wait(app, "the end of the backup", |main| !main.get_busy());
+}
+
+/// Waits for the end of the search. Returns whether there is something to review.
+fn review(app: &App) -> bool {
+    wait(app, "the end of the search", |main| main.get_page() == Page::Review || !main.get_busy());
+    app.main.get_page() == Page::Review
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -155,9 +164,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     slint::platform::set_platform(Box::new(Headless))?;
     // One group per run lets a script draw them at the same time.
     let group = std::env::args().nth(3).unwrap_or_default();
-    let groups: [(&str, Group); 5] = [
+    let groups: [(&str, Group); 6] = [
         ("waiting", waiting),
         ("everyday", everyday),
+        ("reviews", reviews),
         ("problems", problems),
         ("questions", questions),
         ("motion", motion),
@@ -218,6 +228,8 @@ fn everyday(out: &Path, language: &str) {
     fs::write(scene.path("pc/Documents/large.bin"), vec![1u8; 1500 << 20]).unwrap();
     app.main.invoke_run(Command::BackUp);
     scene.draw(&app, "G4", NORMAL);
+    review(&app);
+    app.main.invoke_start_copy();
     wait(&app, "progress", |main| main.get_progress() > 0.1);
     scene.draw(&app, "G5", NORMAL);
     app.main.invoke_request_close();
@@ -227,6 +239,8 @@ fn everyday(out: &Path, language: &str) {
     wait(&app, "the end", |main| !main.get_busy());
     fs::write(scene.path("pc/Documents/large.bin"), vec![2u8; 1000 << 20]).unwrap();
     app.main.invoke_run(Command::BackUp);
+    review(&app);
+    app.main.invoke_start_copy();
     wait(&app, "the copy", |main| main.get_progress() > 0.01);
     app.main.invoke_stop();
     app.main.invoke_answer_stop(true);
@@ -237,6 +251,70 @@ fn everyday(out: &Path, language: &str) {
     scene.draw(&app, "G6", NORMAL);
     app.main.global::<Theme>().invoke_force_dark(true);
     scene.draw(&app, "G6-dark", NORMAL);
+}
+
+fn reviews(out: &Path, language: &str) {
+    let scene = Scene::new(out, language, &[("MAISON", 6), ("BUREAU", 21), (LONG_NAME, 65)]);
+    scene.connect("MAISON");
+    let app = scene.start();
+    let create = |name: String, size: u64| {
+        File::create(scene.path("pc").join(name)).unwrap().set_len(size).unwrap();
+    };
+    for n in 0..200 {
+        create(format!("Documents/{n}.txt"), 10);
+    }
+    back_up(&app);
+    for n in 0..12 {
+        create(format!("Documents/{n}.txt"), 5 << 20);
+    }
+    for n in 0..3 {
+        fs::remove_file(scene.path(&format!("pc/Documents/{}.txt", n + 100))).unwrap();
+    }
+    for n in 0..34 {
+        create(format!("Documents/new {n}.txt"), 5 << 20);
+    }
+    // Takes no room on the PC.
+    for n in 0..86 {
+        create(format!("Pictures/{n}.jpg"), 19 << 20);
+    }
+    let draw_all = |name: &str| {
+        scene.draw(&app, name, NORMAL);
+        scene.draw(&app, &format!("{name}-small"), SMALL);
+    };
+    app.main.invoke_run(Command::BackUp);
+    assert!(review(&app));
+    draw_all("G8");
+    scene.draw(&app, "G8-large", LARGE);
+    let theme = app.main.global::<Theme>();
+    theme.set_keyboard(true);
+    theme.invoke_force_dark(true);
+    scene.draw(&app, "G8-dark", NORMAL);
+    theme.invoke_force_dark(false);
+    theme.set_keyboard(false);
+    app.main.invoke_cancel_review();
+
+    scene.connect("BUREAU");
+    wait(&app, "two disks", |main| main.get_picture() == Picture::Two);
+    app.main.invoke_run(Command::BackUp);
+    assert!(review(&app));
+    draw_all("G9");
+    app.main.invoke_cancel_review();
+    scene.connect(LONG_NAME);
+    wait(&app, "three disks", |main| main.get_picture() == Picture::Several);
+    app.main.invoke_run(Command::BackUp);
+    assert!(review(&app));
+    draw_all("G9-three");
+    app.main.invoke_cancel_review();
+
+    let scene = Scene::new(out, language, &[("MAISON", 6)]);
+    scene.connect("MAISON");
+    fs::write(scene.path("pc/Documents/a.txt"), "1").unwrap();
+    let app = scene.start();
+    back_up(&app);
+    app.main.invoke_run(Command::BackUp);
+    assert!(!review(&app));
+    scene.draw(&app, "G10", NORMAL);
+    scene.draw(&app, "G10-small", SMALL);
 }
 
 /// The box closing at the end of a copy, then the copy without animations.
@@ -262,6 +340,8 @@ fn motion(out: &Path, language: &str) {
 
     fs::write(scene.path("pc/Documents/large.bin"), vec![1u8; 900 << 20]).unwrap();
     app.main.invoke_run(Command::BackUp);
+    review(&app);
+    app.main.invoke_start_copy();
     wait(&app, "the copy", |main| main.get_progress() > 0.1);
     let texts = app.main.global::<Texts>();
     app.main.set_files(texts.invoke_file_position("12 312".into(), "12 340".into()));

@@ -18,7 +18,7 @@ The backup SHALL reproduce the content of each configured folder under `PtitBrun
 - **THEN** the file on the PC remains unchanged
 
 ### Requirement: Disks processed one after the other
-A backup SHALL process all authorized disks connected when it starts, one after the other and without user action between copies.
+A backup SHALL process all authorized disks connected when it starts, one after the other and without user action once the first copy has started.
 
 #### Scenario: Two disks connected
 - **WHEN** two authorized disks are connected and the user starts a backup
@@ -87,6 +87,10 @@ If a configured folder cannot be found, its copy on the disk MUST remain intact,
 - **THEN** its copy is neither deleted nor moved to the archive
 - **AND** the report mentions the missing folder
 
+#### Scenario: Folder disappearing after the search
+- **WHEN** a folder found by the search can no longer be found when it is copied
+- **THEN** it is reported as missing, once, and the backup is not presented as successful
+
 ### Requirement: Confirming massive changes
 Before modifying a disk, the application SHALL ask for confirmation if, for a folder on that disk, at least 50 files and more than 30% of the files already backed up would be replaced or removed, or if a source folder has become empty.
 
@@ -105,6 +109,21 @@ Before modifying a disk, the application SHALL ask for confirmation if, for a fo
 #### Scenario: Grouped confirmations
 - **WHEN** two connected disks require confirmation
 - **THEN** all confirmations are requested before the first copy starts
+
+### Requirement: Nothing written before the user agrees
+Once all disks have been compared, the application SHALL give the number of new, changed and deleted files and the size to copy, per folder and per disk, and MUST NOT write to any disk until the user starts the copy. If there is nothing to copy or delete on any disk, the backup SHALL complete without asking.
+
+#### Scenario: Waiting
+- **WHEN** the search is over and the user has not answered yet
+- **THEN** nothing has been written to any disk
+
+#### Scenario: Files changed while waiting
+- **WHEN** a file is modified, deleted or added between the search and the copy
+- **THEN** the modified file is copied in its latest version, the copy of the deleted file is kept, and the added file is left for the next backup
+
+#### Scenario: Disk replaced while waiting
+- **WHEN** another disk has taken the drive letter of the compared disk
+- **THEN** nothing is written to it and the compared disk is reported as disconnected
 
 ### Requirement: Checking available space
 Before copying, the application SHALL check that each disk has enough free space, and MUST NOT modify a disk that does not.
@@ -129,11 +148,15 @@ A completed backup SHALL place a copy of the configuration in `PtitBrunBackup\` 
 - **THEN** the copied configuration shows the original location of each folder
 
 ### Requirement: PC kept awake
-The PC SHALL NOT go to sleep by itself during a backup, and SHALL be able to again as soon as the backup ends, whatever its result. The screen MAY turn off.
+The PC SHALL NOT go to sleep by itself during the search and the copy, and SHALL be able to again as soon as the backup ends, whatever its result. The screen MAY turn off.
 
 #### Scenario: Long copy
 - **WHEN** a backup lasts longer than the sleep delay of Windows
 - **THEN** the copy continues to its end
+
+#### Scenario: Waiting for the user
+- **WHEN** the review is shown and the user is away
+- **THEN** the usual sleep delay applies
 
 #### Scenario: After the backup
 - **WHEN** the backup ended, was stopped or failed

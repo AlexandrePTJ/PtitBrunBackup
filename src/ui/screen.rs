@@ -7,6 +7,7 @@ use chrono::{DateTime, Local};
 
 use crate::engine::config::Config;
 use crate::engine::report::{DiskReport, Failure};
+use crate::engine::run::DiskSummary;
 use crate::engine::state::State;
 use crate::platform::{DiskStatus, Volume, disk_status};
 
@@ -26,6 +27,8 @@ pub struct Situation<'a> {
 #[derive(Clone, Copy)]
 pub enum Running<'a> {
     Searching(&'a [String]),
+    /// Shows what will be copied, and waits for the user.
+    Review(&'a [DiskSummary]),
     Copying(&'a Copying),
     Stopping,
 }
@@ -51,6 +54,8 @@ pub enum End {
         reports: Vec<DiskReport>,
         /// Names of the disks on which writing had started.
         started: Vec<String>,
+        /// Whether something had to be copied or deleted.
+        had_changes: bool,
     },
     Crashed,
 }
@@ -62,12 +67,24 @@ pub enum Screen {
     Unreadable,
     NotConfigured,
     SameIdentity(Vec<Volume>),
-    NoDisk { disks: Vec<(String, Date)>, overdue: bool },
+    NoDisk {
+        disks: Vec<(String, Date)>,
+        overdue: bool,
+    },
     Ready(Vec<(Volume, Date)>),
     Searching(Vec<String>),
+    Review {
+        /// With the volume, unless it has just been unplugged.
+        disks: Vec<(DiskSummary, Option<Volume>)>,
+        retention_days: u32,
+    },
     Copying(Copying),
     Stopping,
-    Ended { result: BackupResult, next: Next, has_list: bool },
+    Ended {
+        result: BackupResult,
+        next: Next,
+        has_list: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +92,8 @@ pub enum BackupResult {
     Success {
         disks: Vec<String>,
         links: usize,
+        /// There was nothing to copy.
+        up_to_date: bool,
         /// Another disk was connected in the meantime, and can be backed up too.
         another: bool,
     },
@@ -130,6 +149,15 @@ pub enum Next {
 pub fn screen(situation: &Situation) -> Screen {
     match situation.running {
         Some(Running::Searching(disks)) => return Screen::Searching(disks.to_vec()),
+        Some(Running::Review(disks)) => {
+            let volume = |disk: &DiskSummary| {
+                situation.volumes.iter().find(|v| v.id == disk.volume_id).cloned()
+            };
+            return Screen::Review {
+                disks: disks.iter().map(|disk| (disk.clone(), volume(disk))).collect(),
+                retention_days: situation.config.map_or(0, |c| c.retention_days),
+            };
+        }
         Some(Running::Copying(copying)) => return Screen::Copying(copying.clone()),
         Some(Running::Stopping) => return Screen::Stopping,
         None => {}
@@ -179,7 +207,7 @@ fn ended(end: &End, state: &State, connected: &[(Volume, Date)]) -> Screen {
             _ => None,
         })
     };
-    let End::Reports { reports, started } = end else {
+    let End::Reports { reports, started, had_changes } = end else {
         return Screen::Ended { result: BackupResult::Crashed, next: next(&[]), has_list: false };
     };
     let mut result = result(reports, |report| {
@@ -191,7 +219,8 @@ fn ended(end: &End, state: &State, connected: &[(Volume, Date)]) -> Screen {
             Extent::Nothing
         }
     });
-    if let BackupResult::Success { another, .. } = &mut result {
+    if let BackupResult::Success { another, up_to_date, .. } = &mut result {
+        *up_to_date = !had_changes;
         let is_new =
             |(volume, _): &(Volume, Date)| reports.iter().all(|r| r.volume_id != volume.id);
         *another = connected.iter().any(is_new);
@@ -213,6 +242,7 @@ fn result(reports: &[DiskReport], extent: impl Fn(&DiskReport) -> Extent) -> Bac
         return BackupResult::Success {
             disks: reports.iter().map(|r| r.name.clone()).collect(),
             links: reports.iter().map(|r| r.links.len()).max().unwrap_or(0),
+            up_to_date: false,
             another: false,
         };
     }
@@ -316,7 +346,7 @@ mod tests {
 
     fn after(reports: Vec<DiskReport>, started: &[&str], state: &State) -> BackupResult {
         let started = started.iter().map(|s| (*s).to_owned()).collect();
-        let end = End::Reports { reports, started };
+        let end = End::Reports { reports, started, had_changes: true };
         match show(&config(&["A", "B"]), &[], state, Some(&end)) {
             Screen::Ended { result, .. } => result,
             other => panic!("{other:?}"),
@@ -415,6 +445,7 @@ mod tests {
         let end = End::Reports {
             reports: vec![report("A", Some(Failure::DiskLost), 0)],
             started: Vec::new(),
+            had_changes: true,
         };
         let next = |volumes: &[Volume]| match show(
             &config(&["A", "B"]),
@@ -435,7 +466,12 @@ mod tests {
         let with_link = DiskReport { links: vec!["link".into()], ..report("A", None, 0) };
         assert_eq!(
             after(vec![with_link], &["A"], &none),
-            BackupResult::Success { disks: vec!["A".into()], links: 1, another: false }
+            BackupResult::Success {
+                disks: vec!["A".into()],
+                links: 1,
+                up_to_date: false,
+                another: false
+            }
         );
         let missing = DiskReport { missing_folders: vec!["Photos".into()], ..report("A", None, 1) };
         assert_eq!(
@@ -446,7 +482,11 @@ mod tests {
 
     #[test]
     fn disk_connected_during_a_successful_backup() {
-        let end = End::Reports { reports: vec![report("A", None, 0)], started: Vec::new() };
+        let end = End::Reports {
+            reports: vec![report("A", None, 0)],
+            started: Vec::new(),
+            had_changes: true,
+        };
         let another = |volumes: &[Volume]| match show(
             &config(&["A", "B"]),
             volumes,

@@ -73,8 +73,37 @@ export global Texts {
     // Backup in progress
     pure public function searching() -> string { @tr("Looking for changes…") }
     pure public function searching-help() -> string {
-        @tr("This can take a few minutes. You can walk away.")
+        @tr("This can take a few minutes. You will then see what will be copied.")
     }
+
+    // What will be copied. The numbers of files come twice: to choose the plural, then to be shown
+    // with a separator.
+    pure public function review-files(n: int, files: string, disk: string) -> string {
+        @tr("{0} file to copy to {1}" | "{0} files to copy to {1}" % n, files, disk)
+    }
+    pure public function review-size(size: string, free: string) -> string {
+        @tr("{0} to copy, {1} free", size, free)
+    }
+    pure public function review-no-file(disk: string) -> string { @tr("No files to copy to {}", disk) }
+    pure public function review-disks() -> string { @tr("Here is what will be copied") }
+    pure public function review-disks-help() -> string { @tr("Each disk gets what it is missing.") }
+    pure public function new-files(n: int, files: string) -> string {
+        @tr("{0} new" | "{0} new" % n, files)
+    }
+    pure public function changed-files(n: int, files: string) -> string {
+        @tr("{0} changed" | "{0} changed" % n, files)
+    }
+    pure public function deleted-files(n: int, files: string) -> string {
+        @tr("{0} deleted" | "{0} deleted" % n, files)
+    }
+    pure public function to-copy(n: int, files: string) -> string {
+        @tr("{0} to copy" | "{0} to copy" % n, files)
+    }
+    pure public function up-to-date() -> string { @tr("Already up to date") }
+    pure public function retention(days: int) -> string {
+        @tr("Replaced or deleted files stay on the disk for {n} day." | "Replaced or deleted files stay on the disk for {n} days." % days)
+    }
+
     pure public function copying(disk: string) -> string { @tr("Backing up to {}…", disk) }
     pure public function one-file-to-copy() -> string { @tr("1 file to copy") }
     pure public function files-to-copy(total: string) -> string { @tr("{} files to copy", total) }
@@ -100,6 +129,16 @@ export global Texts {
     }
     pure public function safe-several-help(disks: string) -> string {
         @tr("Backup to {} successful. Eject the disks before unplugging them.", disks)
+    }
+    pure public function disk-up-to-date(disk: string) -> string {
+        @tr("{} is already up to date", disk)
+    }
+    pure public function disk-up-to-date-help() -> string {
+        @tr("No files have changed since the last backup. Eject the disk before unplugging it.")
+    }
+    pure public function disks-up-to-date() -> string { @tr("Your disks are already up to date") }
+    pure public function disks-up-to-date-help() -> string {
+        @tr("No files have changed since the last backup. Eject the disks before unplugging them.")
     }
     pure public function number-of-disks(n: int) -> string { @tr("{n} disk" | "{n} disks" % n) }
     pure public function links-ignored(n: int) -> string {

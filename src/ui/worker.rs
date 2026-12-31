@@ -13,7 +13,9 @@ use super::pace::{Pace, SCALE};
 use crate::engine::config::{Config, Disk};
 
 use crate::engine::report::{DiskReport, Failure};
-use crate::engine::run::{Event, Job, MassiveChange, Observer, Step, Target, run};
+use crate::engine::run::{
+    Decision, DiskSummary, Event, Job, MassiveChange, Observer, Step, Target, run,
+};
 use crate::platform::{DiskStatus, Platform, disk_status};
 
 pub enum Message {
@@ -25,36 +27,47 @@ pub enum Message {
         disk: String,
         changes: Vec<MassiveChange>,
     },
+    /// The backup waits for [`Backup::start_copy`]. Not sent if there is nothing to do.
+    Review(Vec<DiskSummary>),
     Finished(Vec<DiskReport>),
+}
+
+enum Answer {
+    Confirm(bool),
+    /// Copies to all disks except these ones, which were unplugged.
+    StartCopy {
+        lost: Vec<String>,
+    },
 }
 
 /// A backup in progress. If `messages` is disconnected before `Finished`, it crashed.
 pub struct Backup {
     pub messages: Receiver<Message>,
-    answers: Sender<bool>,
+    answers: Sender<Answer>,
     cancel: Arc<AtomicBool>,
 }
 
-struct Link {
+struct Link<'a> {
+    platform: &'a dyn Platform,
     messages: Sender<Message>,
-    answers: Receiver<bool>,
+    answers: Receiver<Answer>,
     /// Only in a simulation.
     pace: Option<Pace>,
+    targets: RefCell<Vec<Target>>,
     /// Root of the disk being written, to end the wait of `pace` if it is unplugged.
-    roots: RefCell<Vec<(String, PathBuf)>>,
     current_root: RefCell<Option<PathBuf>>,
     current_file: RefCell<PathBuf>,
 }
 
-impl Observer for Link {
+impl Observer for Link<'_> {
     fn event(&self, event: Event) {
         if let Some(pace) = &self.pace {
             match &event {
                 Event::DiskStarted { name, .. } => {
                     // Disks are processed in order, and some may have been set aside.
-                    let mut roots = self.roots.borrow_mut();
-                    let index = roots.iter().position(|(n, _)| n == name);
-                    *self.current_root.borrow_mut() = index.map(|i| roots.remove(i).1);
+                    let mut targets = self.targets.borrow_mut();
+                    let index = targets.iter().position(|t| t.name == *name);
+                    *self.current_root.borrow_mut() = index.map(|i| targets.remove(i).root);
                     pace.disk_started();
                 }
                 Event::Progress { done, total } if !pace.progress(*done, *total) => return,
@@ -87,7 +100,38 @@ impl Observer for Link {
 
     fn confirm(&self, disk: &str, changes: &[MassiveChange]) -> bool {
         let message = Message::Confirm { disk: disk.to_owned(), changes: changes.to_vec() };
-        self.messages.send(message).is_ok() && self.answers.recv().unwrap_or(false)
+        self.messages.send(message).is_ok()
+            && matches!(self.answers.recv(), Ok(Answer::Confirm(true)))
+    }
+
+    fn review(&self, disks: &[DiskSummary]) -> Vec<Decision> {
+        if disks.iter().all(DiskSummary::is_up_to_date) {
+            return vec![Decision::Start; disks.len()];
+        }
+        let _ = self.messages.send(Message::Review(disks.to_vec()));
+        // Nobody may be there: the PC can sleep until the copy starts.
+        self.platform.keep_awake(false);
+        let answer = self.answers.recv();
+        let Ok(Answer::StartCopy { lost }) = answer else {
+            return vec![Decision::Cancel; disks.len()];
+        };
+        self.platform.keep_awake(true);
+        // Another disk may have taken the same drive letter in the meantime.
+        let volumes = self.platform.external_volumes();
+        let targets = self.targets.borrow();
+        let is_same = |disk: &DiskSummary| {
+            let identity = Disk { volume_id: disk.volume_id.clone(), name: disk.name.clone() };
+            let target = targets.iter().find(|t| t.volume_id == disk.volume_id);
+            match disk_status(&identity, &volumes) {
+                DiskStatus::Connected(volume) => target.is_some_and(|t| t.root == volume.root),
+                _ => false,
+            }
+        };
+        let decide = |disk: &DiskSummary| {
+            let is_lost = lost.contains(&disk.volume_id) || !is_same(disk);
+            if is_lost { Decision::DiskLost } else { Decision::Start }
+        };
+        disks.iter().map(decide).collect()
     }
 }
 
@@ -102,10 +146,11 @@ impl Backup {
         thread::spawn(move || {
             let _awake = Awake::new(&*platform);
             let link = Link {
+                platform: &*platform,
                 messages: message_sender,
                 answers: answer_receiver,
                 pace: platform.simulated_duration().map(|d| Pace::new(d, thread_cancel.clone())),
-                roots: RefCell::default(),
+                targets: RefCell::default(),
                 current_root: RefCell::default(),
                 current_file: RefCell::default(),
             };
@@ -116,7 +161,12 @@ impl Backup {
     }
 
     pub fn answer(&self, accepted: bool) {
-        let _ = self.answers.send(accepted);
+        let _ = self.answers.send(Answer::Confirm(accepted));
+    }
+
+    /// Answers a review. `lost` holds the identifiers of the disks unplugged since.
+    pub fn start_copy(&self, lost: Vec<String>) {
+        let _ = self.answers.send(Answer::StartCopy { lost });
     }
 
     /// Asks the backup to stop. It is over when `Finished` is received.
@@ -174,7 +224,7 @@ fn back_up(
             });
         }
     }
-    *link.roots.borrow_mut() = targets.iter().map(|t| (t.name.clone(), t.root.clone())).collect();
+    link.targets.borrow_mut().clone_from(&targets);
     let job = Job {
         folders: config.folders.clone(),
         retention_days: config.retention_days,
