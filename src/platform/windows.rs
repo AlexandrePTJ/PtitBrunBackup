@@ -1,10 +1,17 @@
 //! Windows implementation. Nothing here requires administrator rights.
 
 use std::ffi::c_void;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+use windows::Win32::Networking::WinHttp::{
+    INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
+    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect,
+    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
+    WinHttpSendRequest, WinHttpSetTimeouts,
+};
 use windows::Win32::Storage::FileSystem::{
     BusTypeUsb, CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
     GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, OPEN_EXISTING,
@@ -18,8 +25,9 @@ use windows::Win32::System::Ioctl::{
     STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
 };
 use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IsIconic, SPI_GETCLIENTAREAANIMATION, SW_RESTORE,
+    FindWindowW, IsIconic, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SW_SHOWNORMAL,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
@@ -189,9 +197,103 @@ pub fn activate_window(title: &str) {
     }
 }
 
+/// Opens an address in the browser.
+pub fn open_page(address: &str) {
+    let (open, address) = (HSTRING::from("open"), HSTRING::from(address));
+    // SAFETY: the texts are valid during the call.
+    unsafe {
+        ShellExecuteW(None, &open, &address, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+    }
+}
+
+/// File being downloaded, with the proxy and the certificates of Windows.
+pub struct Response {
+    request: Handle,
+    // Closed after the request.
+    _connection: Handle,
+    _session: Handle,
+}
+
+struct Handle(*mut c_void);
+
+impl Handle {
+    fn new(handle: *mut c_void) -> io::Result<Self> {
+        if handle.is_null() { Err(io::Error::last_os_error()) } else { Ok(Self(handle)) }
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // SAFETY: the handle is valid, and used by nothing else.
+        let _ = unsafe { WinHttpCloseHandle(self.0) };
+    }
+}
+
+/// Requests a file over HTTPS. Redirections are followed, but never to HTTP.
+pub fn download(host: &str, path: &str) -> io::Result<Response> {
+    let (agent, get) = (HSTRING::from("PtitBrunBackup"), HSTRING::from("GET"));
+    let (host, path) = (HSTRING::from(host), HSTRING::from(path));
+    let none = PCWSTR::null();
+    // SAFETY: the texts, the handles and the buffers are valid during the calls.
+    unsafe {
+        let session = WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, none, none, 0);
+        let session = Handle::new(session)?;
+        WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 30_000)?;
+        let connection = WinHttpConnect(session.0, &host, INTERNET_DEFAULT_HTTPS_PORT, 0);
+        let connection = Handle::new(connection)?;
+        let request = WinHttpOpenRequest(
+            connection.0,
+            &get,
+            &path,
+            none,
+            none,
+            std::ptr::null(),
+            WINHTTP_FLAG_SECURE,
+        );
+        let request = Handle::new(request)?;
+        WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
+        WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
+        let mut status = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            none,
+            Some((&raw mut status).cast()),
+            &mut size,
+            std::ptr::null_mut(),
+        )?;
+        if status != 200 {
+            return Err(io::Error::other(format!("status {status}")));
+        }
+        Ok(Response { request, _connection: connection, _session: session })
+    }
+}
+
+impl Read for Response {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut read = 0;
+        let size = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+        // SAFETY: the buffer is valid during the call, and has at least this size.
+        unsafe { WinHttpReadData(self.request.0, buffer.as_mut_ptr().cast(), size, &mut read)? };
+        Ok(read as usize)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_can_be_downloaded() {
+        // Redirected to another host, like the files of a release.
+        let mut text = String::new();
+        let path = "/AlexandrePTJ/PtitBrunBackup/raw/main/LICENSE";
+        download("github.com", path).unwrap().read_to_string(&mut text).unwrap();
+        assert!(text.contains("MIT License"), "{text}");
+        assert!(download("github.com", "/AlexandrePTJ/PtitBrunBackup/raw/main/none").is_err());
+        assert!(download("ptitbrun-backup.invalid", "/").is_err());
+    }
 
     #[test]
     fn system_drive_is_not_external() {

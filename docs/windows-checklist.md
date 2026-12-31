@@ -10,6 +10,15 @@ change `initial-backup-app`. Use test folders and disks, not the only copy of an
 - [ ] A second launch does not open a second application (5.5)
 - [ ] The window can be moved, resized, maximized and read at 100% and 150% scaling (6.3)
 
+## Updates
+
+The steps are in [releasing.md](releasing.md).
+
+- [ ] A draft is installed with `--update-from`, then a published version with one click. The desktop
+      shortcut, the icon and the settings still work, and Defender shows no warning
+- [ ] The network is cut during the download: the installed version still works
+- [ ] The program is in `C:\Program Files`: the download page opens
+
 ## Disks
 
 - [ ] A USB hard drive and a USB stick are found with their name, letter and free space; an internal

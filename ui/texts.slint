@@ -76,6 +76,21 @@ export global Texts {
         @tr("This can take a few minutes. You will then see what will be copied.")
     }
 
+    // Update of the application
+    pure public function updating() -> string { @tr("Updating PtitBrunBackup…") }
+    pure public function updating-help() -> string {
+        @tr("The application will then restart by itself.")
+    }
+    pure public function restarting() -> string { @tr("Restarting…") }
+    pure public function updated() -> string { @tr("PtitBrunBackup is up to date") }
+    pure public function updated-help(version: string) -> string {
+        @tr("Version {} has just been installed.", version)
+    }
+    pure public function update-failed() -> string { @tr("The update could not be done") }
+    pure public function update-failed-help() -> string {
+        @tr("Nothing has changed: backups work as usual.")
+    }
+
     // What will be copied. The numbers of files come twice: to choose the plural, then to be shown
     // with a separator.
     pure public function review-files(n: int, files: string, disk: string) -> string {

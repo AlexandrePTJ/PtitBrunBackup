@@ -48,6 +48,17 @@ Old versions are kept for 180 days.
 2. Click the *Safely Remove Hardware* icon near the clock, then *Eject*.
 3. Unplug the disk when Windows says so.
 
+## Updating the application
+
+When a new version exists, **Update** appears at the top of the window. Click it when you have a
+minute: the application downloads the new version, then closes and opens again by itself. Your
+settings and your backups do not change. To give up during the download, click **Stop**.
+
+If the update could not be done, you can back up as usual and try again another day.
+
+If the power goes out at that very moment and the application no longer opens, look in its folder: if
+`ptitbrun-backup.old.exe` is there, rename it to `ptitbrun-backup.exe`, or ask for help.
+
 ## Changing the settings
 
 Click **Settings** to choose the folders, the disks and the language. A disk must be connected to be

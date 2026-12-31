@@ -3,12 +3,16 @@
 
 use std::error::Error;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ptitbrun_backup::engine::CONFIG_FILE;
-use ptitbrun_backup::platform::simulated::{Arguments, SimulatedPlatform, parse_arguments};
+use ptitbrun_backup::platform::simulated::{
+    Arguments, SimulatedPlatform, UPDATED, parse_arguments,
+};
 use ptitbrun_backup::platform::{InstanceLock, Platform};
-use ptitbrun_backup::ui::{App, FolderPicker, Paths};
+use ptitbrun_backup::ui::{App, FolderPicker, Paths, Updates};
+use ptitbrun_backup::update::{self, Installer, Source};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let result = run();
@@ -27,28 +31,35 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(windows)]
 fn run() -> Result<(), Box<dyn Error>> {
     use ptitbrun_backup::platform::windows::{WindowsPlatform, activate_window};
-    let Arguments { disks, duration } = parse_arguments(std::env::args_os().skip(1))?;
+    let arguments = parse_arguments(std::env::args_os().skip(1))?;
+    let Arguments { disks, duration, .. } = &arguments;
     let app_data = std::env::var_os("APPDATA").ok_or("APPDATA is not defined")?;
     let app_data = Path::new(&app_data);
     if disks.is_empty() {
-        if std::env::args_os().len() > 1 {
+        if arguments.has_duration {
             return Err("--simulate-duration requires --simulate-disk".into());
         }
         let activate = || activate_window("PtitBrunBackup");
         let data_dir = app_data.join("PtitBrunBackup");
-        return start(&data_dir, Arc::new(WindowsPlatform), Box::new(pick_folder), false, activate);
+        let platform = Arc::new(WindowsPlatform);
+        return start(&data_dir, platform, Box::new(pick_folder), &arguments, activate);
     }
-    let platform = SimulatedPlatform { disks, system: Box::new(WindowsPlatform), duration };
+    let platform = SimulatedPlatform {
+        disks: disks.clone(),
+        system: Box::new(WindowsPlatform),
+        duration: *duration,
+    };
     let activate = || activate_window("PtitBrunBackup (simulation)");
     // The real settings must neither be used nor changed.
     let data_dir = app_data.join("PtitBrunBackup-simulation");
-    start(&data_dir, Arc::new(platform), Box::new(pick_folder), true, activate)
+    start(&data_dir, Arc::new(platform), Box::new(pick_folder), &arguments, activate)
 }
 
 #[cfg(not(windows))]
 fn run() -> Result<(), Box<dyn Error>> {
     use ptitbrun_backup::platform::fake::FakePlatform;
-    let Arguments { disks, duration } = parse_arguments(std::env::args_os().skip(1))?;
+    let arguments = parse_arguments(std::env::args_os().skip(1))?;
+    let (disks, duration) = (arguments.disks.clone(), arguments.duration);
     let dir = std::env::var_os("PTITBRUN_DEV_DIR")
         .ok_or("Only Windows is supported. For development, see PTITBRUN_DEV_DIR in README.md")?;
     let dir = std::path::absolute(dir)?;
@@ -61,7 +72,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         Arc::new(system)
     };
     let settings = dir.join(if simulation { "settings-simulation" } else { "settings" });
-    start(&settings, platform, dev_picker(dir.join("pc")), simulation, || {
+    start(&settings, platform, dev_picker(dir.join("pc")), &arguments, || {
         eprintln!("Already running");
     })
 }
@@ -70,18 +81,71 @@ fn start(
     data_dir: &Path,
     platform: Arc<dyn Platform>,
     picker: FolderPicker,
-    simulation: bool,
+    arguments: &Arguments,
     activate_running_instance: impl FnOnce(),
 ) -> Result<(), Box<dyn Error>> {
-    let Some(_lock) = InstanceLock::acquire(&data_dir.join("instance.lock"))? else {
+    let lock_path = data_dir.join("instance.lock");
+    let Some(lock) = InstanceLock::acquire(&lock_path)? else {
         activate_running_instance();
         return Ok(());
     };
     let paths = Paths { config: data_dir.join(CONFIG_FILE), state: data_dir.join("state.toml") };
     let app = App::new(platform, paths, picker)?;
+    let simulation = !arguments.disks.is_empty();
     app.main.set_simulation(simulation);
+
+    let program = std::env::current_exe()?;
+    if arguments.updated {
+        let (program, data_dir) = (program.clone(), data_dir.to_owned());
+        app.show_updated(move || {
+            // Without it, the previous version comes back: nothing else can be done here.
+            if update::confirm(&data_dir).is_ok() {
+                update::clean_up(program);
+            }
+        });
+    } else {
+        update::clean_up(program.clone());
+    }
+    // Kept until the end if there is no update.
+    let mut lock = Some(lock);
+    if let Some(source) = update_source(arguments) {
+        let given = std::env::args_os().skip(1).filter(|a| a != UPDATED);
+        app.enable_updates(Updates {
+            source,
+            keys: update::KEYS.to_vec(),
+            current: update::current_version(),
+            installer: Installer {
+                program,
+                data_dir: data_dir.to_owned(),
+                arguments: given.chain([UPDATED.into()]).collect(),
+                lock: Mutex::new(lock.take()),
+                lock_path,
+                patience: Duration::from_secs(30),
+            },
+            open_page,
+        });
+    }
     app.run()?;
     Ok(())
+}
+
+/// A trial with simulated disks does not use the network.
+fn update_source(arguments: &Arguments) -> Option<Box<dyn Source>> {
+    if let Some(folder) = &arguments.update_from {
+        return Some(Box::new(update::Folder(folder.clone())));
+    }
+    #[cfg(windows)]
+    if arguments.disks.is_empty() {
+        return Some(Box::new(update::GitHub));
+    }
+    None
+}
+
+fn open_page() {
+    #[cfg(windows)]
+    ptitbrun_backup::platform::windows::open_page(update::PAGE);
+    #[cfg(not(windows))]
+    eprintln!("{}", update::PAGE);
 }
 
 /// The picker of Windows blocks, hence the thread.

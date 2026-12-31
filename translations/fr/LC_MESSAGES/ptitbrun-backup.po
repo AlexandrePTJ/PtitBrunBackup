@@ -585,3 +585,27 @@ msgstr "Annuler"
 
 msgid "Save"
 msgstr "Enregistrer"
+
+msgid "Update"
+msgstr "Mettre à jour"
+
+msgid "Updating PtitBrunBackup…"
+msgstr "Mise à jour de PtitBrunBackup…"
+
+msgid "The application will then restart by itself."
+msgstr "L’application redémarrera ensuite toute seule."
+
+msgid "Restarting…"
+msgstr "Redémarrage…"
+
+msgid "PtitBrunBackup is up to date"
+msgstr "PtitBrunBackup est à jour"
+
+msgid "Version {} has just been installed."
+msgstr "La version {} vient d’être installée."
+
+msgid "The update could not be done"
+msgstr "La mise à jour n’a pas pu se faire"
+
+msgid "Nothing has changed: backups work as usual."
+msgstr "Rien n’a changé : les sauvegardes fonctionnent comme d’habitude."

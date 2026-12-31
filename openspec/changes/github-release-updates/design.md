@@ -42,19 +42,22 @@ A small trait, `Source`, gives the files of a release. It has two implementation
 Windows does not allow overwriting a running program, but allows renaming it. With `app.exe` the current name of the program, whatever it is:
 
 ```
- 1. create app.new.exe          fails -> folder not writable: open the download page
- 2. download, check size, SHA-256
- 3. rename app.exe     -> app.old.exe
-    rename app.new.exe -> app.exe       fails -> rename app.old.exe back
+ 1. create and delete app.new.exe     fails -> folder not writable: open the download page
+ 2. download in memory, check size and SHA-256
+ 3. write app.new.exe
+    rename app.exe     -> app.old.exe
+    rename app.new.exe -> app.exe     fails -> rename app.old.exe back
  4. release the instance lock, start app.exe --updated
  5. wait up to 30 s for its confirmation
       confirmed        -> exit
-      exited or silent -> end it, rename back, start again and tell the user
+      exited or silent -> end it, rename back, take the lock again and tell the user
 ```
 
-The new version confirms once its window has been shown, by creating a file in the data folder, and later removes `app.old.exe`; if it is still in use, the next launch does it. A leftover `app.new.exe` is removed at launch too. The confirmation contains the version, so that an old file cannot be mistaken for it.
+An unchecked program is never written on the PC, and a stopped download leaves nothing behind. The previous version keeps running during step 5, so it has nothing to restart if the new one fails.
 
-The logic works on paths and on a trait that starts and watches a process, so each failure can be tested on Linux.
+The new version confirms once its window has been shown, by creating a file in the data folder that contains its version, and then deletes `app.old.exe`. Whatever is left is deleted at the next launch. Renaming and starting are tried again for a few seconds, since an antivirus may hold a new file.
+
+This is tested on Linux and Windows by a small real program that replaces itself (`tests/replacement.rs`).
 
 ### State of the window
 The update is a separate state of the controller, exclusive with a running backup, like the settings. It reuses the progress bar and the existing illustrations. The result is a state that ends like the result of a backup: when the user acts or connects a disk.
@@ -78,7 +81,7 @@ A separate workflow, triggered by tags `v*`:
 ## Risks / Trade-offs
 
 - [GitHub account taken over] → The attacker could have their own program signed. Two-factor authentication, the restricted environment and pinned actions reduce the risk; the spare key allows taking back control afterwards. Accepted in exchange for automatic publishing.
-- [Power cut between the two renames of step 3] → The program would be missing from its place, with `app.old.exe` beside it. The two operations follow each other immediately; the user guide says what to do. A single system call that does both is to be tried on Windows.
+- [Power cut between the two renames of step 3] → The program would be missing from its place, with `app.old.exe` beside it. The two operations follow each other immediately; the user guide says what to do. `ReplaceFile` would not help: Windows does not document it as atomic either.
 - [Antivirus blocking a program that replaces itself] → The previous version comes back. To be tried on Windows with Defender, then on the target PC.
 - [Network of the work PC blocking GitHub] → No link appears and backups work. The program is then replaced by hand.
 - [Bad version published] → It is tried as a draft first. If it starts but is faulty, a newer version must be published, since older ones are refused.

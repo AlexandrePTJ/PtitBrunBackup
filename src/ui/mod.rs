@@ -5,6 +5,7 @@ mod estimate;
 mod pace;
 mod screen;
 mod texts;
+mod updater;
 mod worker;
 
 #[allow(clippy::all, clippy::pedantic)]
@@ -17,3 +18,4 @@ pub use generated::{
     ActionButton, Card, CardIcon, Command, ListRow, MainWindow, Page, Picture, ReviewRow,
     SettingsRow, Texts, Theme,
 };
+pub use updater::Updates;

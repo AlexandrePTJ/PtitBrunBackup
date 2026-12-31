@@ -2,15 +2,15 @@
 
 ## 1. Trusted description of a version
 
-- [ ] 1.1 Read `update.toml` and compare versions; verify with tests for a newer, equal and older version, an unknown format and an invalid file
-- [ ] 1.2 Check the signature against the two embedded public keys before parsing; verify with tests for each key, an unknown key, an altered file and a missing signature
-- [ ] 1.3 Add the `Source` trait with the local folder and `--update-from <folder>`, and document it in the README; verify with tests that size limits apply and that invalid arguments are explained
+- [x] 1.1 Read `update.toml` and compare versions; verify with tests for a newer, equal and older version, an unknown format and an invalid file
+- [x] 1.2 Check the signature against the two embedded public keys before parsing; verify with tests for each key, an unknown key, an altered file and a missing signature
+- [x] 1.3 Add the `Source` trait with the local folder and `--update-from <folder>`, and document it in the README; verify with tests that size limits apply and that invalid arguments are explained
 
 ## 2. Replacing the program
 
-- [ ] 2.1 Download to a file next to the program, with progress, cancellation, size and SHA-256 checks; verify with tests that an interrupted, too long or altered download leaves only the installed program
-- [ ] 2.2 Swap the programs, wait for the confirmation and put the previous one back if needed; verify with tests for a success, a failure of each rename, a new version that exits, one that stays silent and a program renamed by the user
-- [ ] 2.3 Confirm the start with `--updated` and clean up leftovers at launch; verify with tests that settings and dates are unchanged and that a confirmation for another version is ignored
+- [x] 2.1 Download to a file next to the program, with progress, cancellation, size and SHA-256 checks; verify with tests that an interrupted, too long or altered download leaves only the installed program
+- [x] 2.2 Swap the programs, wait for the confirmation and put the previous one back if needed; verify with tests for a success, a failure of each rename, a new version that exits, one that stays silent and a program renamed by the user
+- [x] 2.3 Confirm the start with `--updated` and clean up leftovers at launch; verify with tests that settings and dates are unchanged and that a confirmation for another version is ignored
 
 ## 3. Windows
 
@@ -19,11 +19,11 @@
 
 ## 4. Window
 
-- [ ] 4.1 Check in the background at launch, except in a simulation without `--update-from`; verify with interface tests that a slow or failing source changes nothing
-- [ ] 4.2 Show the "Update" link beside "Settings"; verify with tests that it follows the visibility of "Settings" and keeps the focus on "Back up", and with pictures at 440 pixels in both languages
-- [ ] 4.3 Show the progress, stopping and closing; verify with tests that no backup can start meanwhile and that stopping goes back to the previous state
-- [ ] 4.4 Show the result, with all texts in English and French; verify with tests for a success and a failure, with and without a disk, and using only the keyboard
-- [ ] 4.5 Explain updates in both user guides, including what to do if the program is missing after a power cut; verify that the names of the buttons match the application
+- [x] 4.1 Check in the background at launch, except in a simulation without `--update-from`; verify with interface tests that a slow or failing source changes nothing
+- [x] 4.2 Show the "Update" link beside "Settings"; verify with tests that it follows the visibility of "Settings" and keeps the focus on "Back up", and with pictures at 440 pixels in both languages
+- [x] 4.3 Show the progress, stopping and closing; verify with tests that no backup can start meanwhile and that stopping goes back to the previous state
+- [x] 4.4 Show the result, with all texts in English and French; verify with tests for a success and a failure, with and without a disk, and using only the keyboard
+- [x] 4.5 Explain updates in both user guides, including what to do if the program is missing after a power cut; verify that the names of the buttons match the application
 
 ## 5. Publishing
 

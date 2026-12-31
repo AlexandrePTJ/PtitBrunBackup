@@ -8,7 +8,9 @@ publish = false
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+ed25519-dalek = "3"
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
 slint = { version = "1.19", default-features = false, features = [
     "accessibility",
     "backend-winit",
@@ -38,11 +40,17 @@ rfd = { version = "0.18", default-features = false }
 windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_IO",
     "Win32_System_Ioctl",
     "Win32_System_Power",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[[test]]
+name = "replacement"
+harness = false

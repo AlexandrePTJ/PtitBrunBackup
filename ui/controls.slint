@@ -159,10 +159,32 @@ component TitleBarButton inherits Clickable {
     }
 }
 
+component TitleBarLink inherits Clickable {
+    radius: 8px;
+    width: link.preferred-width + 28px;
+    link := Text {
+        text: root.label;
+        font-family: Theme.font;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: parent.height / 2 + 9px;
+        width: link.preferred-width;
+        height: 1px;
+        background: Theme.text;
+    }
+}
+
 export component TitleBar inherits WindowMoveArea {
     in property <string> title;
     in property <bool> show-settings: true;
+    in property <bool> show-update;
     callback settings;
+    callback update;
     callback minimize;
     callback toggle-maximize;
     callback close;
@@ -181,27 +203,17 @@ export component TitleBar inherits WindowMoveArea {
             color: Theme.text;
             vertical-alignment: center;
             horizontal-stretch: 1;
+            // Gives up its place to the links in a small window.
+            min-width: 0;
+            overflow: elide;
         }
-        if root.show-settings: Clickable {
+        if root.show-update: TitleBarLink {
+            label: @tr("Update");
+            clicked => { root.update(); }
+        }
+        if root.show-settings: TitleBarLink {
             label: @tr("Settings");
-            radius: 8px;
-            width: link.preferred-width + 28px;
             clicked => { root.settings(); }
-            link := Text {
-                text: @tr("Settings");
-                font-family: Theme.font;
-                font-size: 14px;
-                font-weight: 600;
-                color: Theme.text;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                y: parent.height / 2 + 9px;
-                width: link.preferred-width;
-                height: 1px;
-                background: Theme.text;
-            }
         }
         TitleBarButton {
             label: @tr("Minimize");

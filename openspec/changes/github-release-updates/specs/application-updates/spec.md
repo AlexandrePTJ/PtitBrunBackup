@@ -63,7 +63,7 @@ An update SHALL only start when the user asks for it and no backup is running, a
 - **THEN** no backup can be started until it ends or is stopped
 
 ### Requirement: The working version is never lost
-An update that fails or is interrupted at any moment before the replacement MUST leave the installed version unchanged. If the new version does not confirm that it has started, the previous one SHALL take its place again and say so.
+An update that fails or is interrupted at any moment before the replacement MUST leave the installed version unchanged. If the new version does not confirm that it has started, the previous one SHALL take its place again and say that the update could not be done.
 
 #### Scenario: Connection lost
 - **WHEN** the connection is lost during the download
@@ -71,7 +71,7 @@ An update that fails or is interrupted at any moment before the replacement MUST
 
 #### Scenario: New version does not start
 - **WHEN** the new version closes or gives no sign within 30 seconds
-- **THEN** the previous version is put back, starts again and says that the update could not be done
+- **THEN** it is ended, the previous version is put back, stays open and says that the update could not be done
 
 #### Scenario: Successful update
 - **WHEN** the new version has shown its window

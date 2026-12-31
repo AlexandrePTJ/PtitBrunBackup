@@ -54,6 +54,20 @@ Les anciennes versions sont conservées 180 jours.
    *Éjecter*.
 3. Débranchez le disque quand Windows vous y invite.
 
+## Mettre à jour l’application
+
+Quand une nouvelle version existe, **Mettre à jour** s’affiche en haut de la fenêtre. Cliquez dessus
+quand vous avez une minute : l’application télécharge la nouvelle version, puis se ferme et se rouvre
+toute seule. Vos réglages et vos sauvegardes ne changent pas. Pour renoncer pendant le
+téléchargement, cliquez sur **Interrompre**.
+
+Si la mise à jour n’a pas pu se faire, vous pouvez sauvegarder comme d’habitude et réessayer un autre
+jour.
+
+Si le courant est coupé à cet instant précis et que l’application ne s’ouvre plus, regardez dans son
+dossier : si `ptitbrun-backup.old.exe` s’y trouve, renommez-le en `ptitbrun-backup.exe`, ou demandez
+de l’aide.
+
 ## Modifier les réglages
 
 Cliquez sur **Réglages** pour choisir les dossiers, les disques et la langue. Un disque doit être

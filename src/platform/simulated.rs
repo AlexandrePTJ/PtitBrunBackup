@@ -9,6 +9,10 @@ use super::{Platform, Volume};
 
 const DISK: &str = "--simulate-disk";
 const DURATION: &str = "--simulate-duration";
+const UPDATE_FROM: &str = "--update-from";
+/// Given by the previous version to the one it has just installed.
+pub const UPDATED: &str = "--updated";
+const OPTIONS: [&str; 4] = [DISK, DURATION, UPDATE_FROM, UPDATED];
 /// Long enough to follow each phase, even with a few small files.
 const DEFAULT_DURATION: Duration = Duration::from_secs(20);
 
@@ -74,16 +78,28 @@ pub struct Arguments {
     pub disks: Vec<PathBuf>,
     /// `None` for the real speed.
     pub duration: Option<Duration>,
+    /// Whether the duration was asked for.
+    pub has_duration: bool,
+    /// Folder that holds the files of a release, instead of GitHub.
+    pub update_from: Option<PathBuf>,
+    pub updated: bool,
 }
 
-/// Reads the folder given after each `--simulate-disk`, and `--simulate-duration`. Anything else is
+/// Reads the folder given after each `--simulate-disk`, and the other options. Anything else is
 /// an error: a mistyped option must not start the application on the real disks.
 pub fn parse_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Arguments, String> {
     let mut arguments = arguments.into_iter();
-    let mut parsed = Arguments { disks: Vec::new(), duration: Some(DEFAULT_DURATION) };
+    let mut parsed = Arguments {
+        disks: Vec::new(),
+        duration: Some(DEFAULT_DURATION),
+        has_duration: false,
+        update_from: None,
+        updated: false,
+    };
     while let Some(argument) = arguments.next() {
         let mut value = |expected: &str| {
-            let value = arguments.next().filter(|v| !v.is_empty() && v != DISK && v != DURATION);
+            let value =
+                arguments.next().filter(|v| !v.is_empty() && !OPTIONS.iter().any(|o| v == o));
             value.ok_or_else(|| format!("{} must be followed by {expected}", argument.display()))
         };
         if argument == DISK {
@@ -94,7 +110,13 @@ pub fn parse_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<
             let seconds = value(expected)?.to_str().and_then(|v| v.parse::<u32>().ok());
             let seconds =
                 seconds.ok_or_else(|| format!("{DURATION} must be followed by {expected}"))?;
+            parsed.has_duration = true;
             parsed.duration = (seconds > 0).then(|| Duration::from_secs(seconds.into()));
+        } else if argument == UPDATE_FROM {
+            let folder = std::path::absolute(value("a folder")?).map_err(|e| e.to_string())?;
+            parsed.update_from = Some(folder);
+        } else if argument == UPDATED {
+            parsed.updated = true;
         } else {
             return Err(format!("Unknown argument: {}", argument.display()));
         }
@@ -114,8 +136,11 @@ mod tests {
     #[test]
     fn arguments() {
         let here = std::env::current_dir().unwrap();
-        let none = Arguments { disks: vec![], duration: Some(DEFAULT_DURATION) };
-        assert_eq!(parse(&[]), Ok(none));
+        let none = parse(&[]).unwrap();
+        assert!(none.disks.is_empty() && none.duration == Some(DEFAULT_DURATION));
+        assert!(!none.has_duration && none.update_from.is_none() && !none.updated);
+        let update = parse(&[UPDATE_FROM, "draft", UPDATED]).unwrap();
+        assert!(update.update_from == Some(here.join("draft")) && update.updated);
         let two = parse(&[DISK, "one", DURATION, "60", DISK, "two words"]).unwrap();
         assert_eq!(two.disks, [here.join("one"), here.join("two words")]);
         assert_eq!(two.duration, Some(Duration::from_secs(60)));
@@ -125,6 +150,8 @@ mod tests {
             &[DISK, ""],
             &[DISK, DISK, "one"],
             &[DISK, DURATION, "5"],
+            &[UPDATE_FROM],
+            &[UPDATE_FROM, UPDATED],
             &[DURATION],
             &[DURATION, "fast"],
             &[DURATION, "-1"],

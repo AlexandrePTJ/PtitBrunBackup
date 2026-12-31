@@ -18,6 +18,7 @@ use slint::{
 
 use super::estimate::Estimate;
 use super::screen::{self, Copying, End, Situation};
+use super::updater::{self, Outcome, Update, Updater, Updates};
 use super::worker::{Backup, Message};
 use super::{Command, MainWindow, Page, SettingsRow, Texts, Theme, texts};
 use crate::engine::config::{Config, Disk, FolderRejection, LanguageChoice, Unreadable};
@@ -45,6 +46,8 @@ pub struct App {
     picker: FolderPicker,
     volumes: Receiver<Vec<Volume>>,
     data: RefCell<Data>,
+    /// Called once the window is shown.
+    on_shown: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
 struct Data {
@@ -58,6 +61,18 @@ struct Data {
     /// How the last backup ended, until the user acts or a disk is connected.
     end: Option<End>,
     list_shown: bool,
+    /// Whether the connected disks are known. They are not at the very beginning.
+    volumes_known: bool,
+    updater: Option<Updater>,
+    updating: Option<Updating>,
+    /// How the last update ended, until the user acts or a disk is connected.
+    updated: Option<screen::Updated>,
+}
+
+struct Updating {
+    update: Update,
+    progress: f32,
+    installing: bool,
 }
 
 /// Settings being edited.
@@ -139,6 +154,10 @@ impl App {
             running: None,
             end: None,
             list_shown: false,
+            volumes_known: false,
+            updater: None,
+            updating: None,
+            updated: None,
         };
         let app = Rc::new(Self {
             main: MainWindow::new()?,
@@ -147,6 +166,7 @@ impl App {
             paths,
             picker,
             data: RefCell::new(data),
+            on_shown: RefCell::new(None),
         });
         app.connect();
         app.main.set_version(env!("CARGO_PKG_VERSION").into());
@@ -154,6 +174,19 @@ impl App {
         app.apply_language();
         app.refresh();
         Ok(app)
+    }
+
+    /// Looks for a newer version, and offers it if there is one.
+    pub fn enable_updates(&self, updates: Updates) {
+        self.data.borrow_mut().updater = Some(Updater::new(updates));
+    }
+
+    /// Tells that this version has just been installed. `on_shown` is called once the window is
+    /// shown.
+    pub fn show_updated(&self, on_shown: impl FnOnce() + 'static) {
+        self.data.borrow_mut().updated = Some(screen::Updated::Done);
+        *self.on_shown.borrow_mut() = Some(Box::new(on_shown));
+        self.refresh();
     }
 
     /// Shows the main window until it is closed.
@@ -182,7 +215,11 @@ impl App {
             };
         }
         on!(main.on_run, |app, command| app.run_command(command));
-        on!(main.on_stop, |app| app.ask_to_stop(Stop::Backup));
+        on!(main.on_stop, |app| {
+            if !app.cancel_update() {
+                app.ask_to_stop(Stop::Backup);
+            }
+        });
         on!(main.on_answer, |app, accepted| app.answer(accepted));
         on!(main.on_start_copy, |app| app.start_copy());
         on!(main.on_cancel_review, |app| app.abandon_review());
@@ -200,8 +237,11 @@ impl App {
         let weak = Rc::downgrade(self);
         self.main.window().on_close_requested(move || {
             let Some(app) = weak.upgrade() else { return CloseRequestResponse::HideWindow };
+            if app.is_replacing_program() {
+                return CloseRequestResponse::KeepWindowShown;
+            }
             // Nothing has been copied yet: there is nothing to ask.
-            if app.abandon_review() || app.data.borrow().running.is_none() {
+            if app.cancel_update() || app.abandon_review() || app.data.borrow().running.is_none() {
                 return CloseRequestResponse::HideWindow;
             }
             app.close();
@@ -212,6 +252,10 @@ impl App {
 
     /// Takes into account what happened in the other threads.
     pub fn tick(&self) {
+        // The timer only runs once the window is shown.
+        if let Some(on_shown) = self.on_shown.take() {
+            on_shown();
+        }
         let mut changed = false;
         if let Some(volumes) = self.volumes.try_iter().last() {
             // It may be changed while the application runs, and there is no notification.
@@ -221,9 +265,11 @@ impl App {
                 changed = true;
                 data.update_volumes(volumes);
             }
+            data.volumes_known = true;
         }
         changed |= self.receive_picked_folder();
         changed |= self.receive_backup_messages();
+        changed |= self.receive_update_messages();
         if changed {
             self.refresh();
         }
@@ -238,6 +284,7 @@ impl App {
             Command::BackUp => self.start_backup(),
             Command::SeeList => self.data.borrow_mut().list_shown = true,
             Command::OpenSettings => self.open_settings(),
+            Command::Update => self.start_update(),
             Command::Close => self.close(),
         }
     }
@@ -249,7 +296,7 @@ impl App {
         let data = &mut *data;
         let Ok(config) = &data.config else { return };
         let disks = connected_disks(config, &data.volumes);
-        if data.running.is_some() || disks.is_empty() {
+        if data.running.is_some() || data.updating.is_some() || disks.is_empty() {
             return;
         }
         data.running = Some(Running {
@@ -343,7 +390,10 @@ impl App {
 
     /// Closes the window, after a question if a backup is running.
     fn close(&self) {
-        if !self.abandon_review() && self.data.borrow().running.is_some() {
+        if self.is_replacing_program() {
+            return;
+        }
+        if !self.cancel_update() && !self.abandon_review() && self.data.borrow().running.is_some() {
             self.ask_to_stop(Stop::Application);
         } else {
             let _ = self.main.hide();
@@ -418,11 +468,64 @@ impl App {
         }
     }
 
+    // --- Update ---
+
+    fn start_update(&self) {
+        let mut data = self.data.borrow_mut();
+        if data.running.is_some() || data.draft.is_some() || data.updating.is_some() {
+            return;
+        }
+        let update = data.updater.as_ref().and_then(Updater::start);
+        data.updating = update.map(|update| Updating { update, progress: 0.0, installing: false });
+    }
+
+    /// Goes back to the previous state. Returns whether an update was being downloaded.
+    fn cancel_update(&self) -> bool {
+        self.data.borrow_mut().updating.take_if(|u| u.update.cancel()).is_some()
+    }
+
+    /// The previous version must stay until the new one works. This takes a few seconds, and the
+    /// window then closes by itself.
+    fn is_replacing_program(&self) -> bool {
+        self.data.borrow().updating.as_ref().is_some_and(|u| u.installing)
+    }
+
+    fn receive_update_messages(&self) -> bool {
+        let mut data = self.data.borrow_mut();
+        let data = &mut *data;
+        let Some(updater) = &mut data.updater else { return false };
+        let mut changed = updater.receive();
+        while let Some(updating) = &mut data.updating
+            && let Some(message) = updating.update.try_recv()
+        {
+            changed = true;
+            match message {
+                updater::Message::Downloaded(progress) => updating.progress = progress,
+                updater::Message::Installing => updating.installing = true,
+                updater::Message::Finished(outcome) => {
+                    data.updating = None;
+                    match outcome {
+                        Outcome::Updated => {
+                            let _ = self.main.hide();
+                        }
+                        Outcome::FolderNotWritable => updater.open_page(),
+                        Outcome::Failed => {
+                            data.end = None;
+                            data.list_shown = false;
+                            data.updated = Some(screen::Updated::Failed);
+                        }
+                    }
+                }
+            }
+        }
+        changed
+    }
+
     // --- Settings ---
 
     fn open_settings(&self) {
         let mut data = self.data.borrow_mut();
-        if data.running.is_some() || data.draft.is_some() {
+        if data.running.is_some() || data.draft.is_some() || data.updating.is_some() {
             return;
         }
         let config = match &data.config {
@@ -582,7 +685,10 @@ impl App {
         self.refresh_question(&data, &texts);
         self.refresh_list(&data, &texts);
         self.refresh_settings(&data, &texts);
-        main.set_can_open_settings(data.running.is_none() && data.draft.is_none());
+        let is_free = data.running.is_none() && data.draft.is_none() && data.updating.is_none();
+        main.set_can_open_settings(is_free);
+        let is_offered = data.updater.as_ref().is_some_and(|u| u.available.is_some());
+        main.set_can_update(is_free && is_offered);
         main.set_page(data.page());
     }
 
@@ -595,6 +701,8 @@ impl App {
             state: &data.state,
             running: data.running.as_ref().map(Running::phase),
             end: data.end.as_ref(),
+            updating: data.updating.as_ref().map(|u| (!u.installing).then_some(u.progress)),
+            updated: data.updated,
             now,
         });
         let view = texts::state_view(texts, &shown, now);
@@ -751,6 +859,7 @@ impl Data {
             Some(running) if running.question.is_some() => Page::Question,
             Some(running) if running.review.is_some() => Page::Review,
             Some(_) => Page::State,
+            None if self.updating.is_some() => Page::State,
             None if self.draft.is_some() => Page::Settings,
             None if self.list_shown => Page::List,
             None => Page::State,
@@ -764,7 +873,8 @@ impl Data {
                 disk_status(disk, &self.volumes) == DiskStatus::NotConnected
                     && disk_status(disk, &volumes) != DiskStatus::NotConnected
             };
-            if self.running.is_none() && config.disks.iter().any(is_new) {
+            let is_idle = self.running.is_none() && self.updating.is_none();
+            if is_idle && self.volumes_known && config.disks.iter().any(is_new) {
                 self.forget_end();
             }
         }
@@ -778,6 +888,7 @@ impl Data {
 
     fn forget_end(&mut self) {
         self.end = None;
+        self.updated = None;
         self.list_shown = false;
     }
 

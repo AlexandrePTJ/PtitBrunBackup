@@ -693,6 +693,7 @@ component SettingsPage {
 export component MainWindow inherits Window {
     in property <Page> page;
     in property <bool> can-open-settings;
+    in property <bool> can-update;
     // Folders stand for the disks.
     in property <bool> simulation;
     // Question asked before stopping, over the page.
@@ -774,6 +775,8 @@ export component MainWindow inherits Window {
         width: root.width;
         title: root.title;
         show-settings: root.can-open-settings;
+        show-update: root.can-update;
+        update => { root.run(Command.update); }
         settings => { root.run(Command.open-settings); }
         minimize => { root.minimized = true; }
         toggle-maximize => { root.maximized = !root.maximized; }

@@ -8,7 +8,7 @@ use chrono::{DateTime, Local};
 use slint::SharedString;
 
 use super::screen::{
-    BackupResult, Copying, Date, DiskResult, Extent, Next, Screen, Verdict, listed,
+    BackupResult, Copying, Date, DiskResult, Extent, Next, Screen, Updated, Verdict, listed,
 };
 use super::{ActionButton, Card, CardIcon, Command, ListRow, Picture, ReviewRow, Texts};
 use crate::engine::config::FolderRejection;
@@ -207,6 +207,37 @@ pub fn state_view(texts: &Texts, screen: &Screen, now: DateTime<Local>) -> State
             ..StateView::default()
         },
         Screen::Ended { result, next, has_list } => ended(texts, result, next, *has_list),
+        Screen::Updating(progress) => StateView {
+            title: texts.invoke_updating(),
+            sentence: texts.invoke_updating_help(),
+            picture: Picture::Searching,
+            busy: true,
+            searching: progress.is_none(),
+            can_stop: progress.is_some(),
+            progress: progress.unwrap_or(1.0),
+            progress_text: match progress {
+                Some(progress) => percentage(texts, *progress),
+                None => texts.invoke_restarting(),
+            },
+            ..StateView::default()
+        },
+        Screen::Updated { updated, usual } => {
+            let usual = state_view(texts, usual, now);
+            match updated {
+                Updated::Done => StateView {
+                    title: texts.invoke_updated(),
+                    sentence: texts.invoke_updated_help(env!("CARGO_PKG_VERSION").into()),
+                    picture: Picture::Done,
+                    cards: Vec::new(),
+                    ..usual
+                },
+                Updated::Failed => StateView {
+                    title: texts.invoke_update_failed(),
+                    sentence: texts.invoke_update_failed_help(),
+                    ..usual
+                },
+            }
+        }
     }
 }
 

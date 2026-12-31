@@ -14,11 +14,25 @@ User guide: [English](docs/user-guide.en.md) · [Français](docs/user-guide.fr.m
 
 ## Installation
 
-There is no installer: copy `ptitbrun-backup.exe` to the PC (Windows 10 or 11, 64 bits) and create a
-shortcut. The executable is not signed, so Windows SmartScreen may show a warning at the first
+There is no installer: copy `ptitbrun-backup.exe` from the
+[latest release](https://github.com/AlexandrePTJ/PtitBrunBackup/releases/latest) to the PC (Windows 10
+or 11, 64 bits), in a folder that the user can modify, and create a shortcut. The executable is not signed, so Windows SmartScreen may show a warning at the first
 launch: choose *More info*, then *Run anyway*.
 
 Format the backup disks as NTFS or exFAT. FAT32 does not accept files over 4 GB.
+
+## Updates
+
+At launch, the application checks whether a newer version has been published on GitHub. If so, an
+**Update** link appears next to **Settings**: one click downloads it, checks its signature, replaces
+the program and restarts it. The previous version comes back if the new one does not start.
+
+- Nothing is downloaded without this click, and no update can start during a backup.
+- GitHub sees the IP address of the PC, as for any visit. Nothing else is sent.
+- The program must be in a folder that the user can modify, so not in `C:\Program Files`. Otherwise,
+  the link opens the download page.
+
+[Publishing a version](docs/releasing.md) is described separately.
 
 ## Where things are stored
 
@@ -52,6 +66,8 @@ mkdir C:\Test\OFFICE
 - A backup with files to copy takes 20 seconds, however small they are, so that its progress can be
   seen. Change this with `--simulate-duration <seconds>`; 0 is the real speed. If nothing changed
   since the last backup, only the search is shown, as with real disks.
+- Updates are not looked for, unless `--update-from <folder>` gives the files of a release. This
+  option also works without simulated disks.
 - Files are really copied, and the free space is the one of the disk that holds the folder.
 
 ## Development

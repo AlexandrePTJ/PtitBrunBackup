@@ -164,13 +164,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     slint::platform::set_platform(Box::new(Headless))?;
     // One group per run lets a script draw them at the same time.
     let group = std::env::args().nth(3).unwrap_or_default();
-    let groups: [(&str, Group); 6] = [
+    let groups: [(&str, Group); 7] = [
         ("waiting", waiting),
         ("everyday", everyday),
         ("reviews", reviews),
         ("problems", problems),
         ("questions", questions),
         ("motion", motion),
+        ("updates", updates),
     ];
     for (_, draw) in groups.iter().filter(|(name, _)| group.is_empty() || group == *name) {
         draw(&out, &language);
@@ -436,4 +437,31 @@ fn questions(out: &Path, language: &str) {
     scene.draw(&app, "R1-small", SMALL);
     app.main.global::<Theme>().invoke_force_dark(true);
     scene.draw(&app, "R1-dark", NORMAL);
+}
+
+fn updates(out: &Path, language: &str) {
+    let scene = Scene::new(out, language, &[("HOME", 3), ("OFFICE", 9)]);
+    scene.connect("HOME");
+    let app = scene.start();
+    app.main.set_can_update(true);
+    scene.draw(&app, "update-link", NORMAL);
+    scene.draw(&app, "update-link-small", SMALL);
+    app.show_updated(|| {});
+    scene.draw(&app, "updated", NORMAL);
+    scene.draw(&app, "updated-small", SMALL);
+
+    // The texts come from the application, but nothing is downloaded.
+    let texts = app.main.global::<Texts>();
+    app.main.set_can_update(false);
+    app.main.set_can_open_settings(false);
+    app.main.set_state_title(texts.invoke_updating());
+    app.main.set_state_sentence(texts.invoke_updating_help());
+    app.main.set_picture(Picture::Searching);
+    app.main.set_buttons(slint::ModelRc::default());
+    app.main.set_busy(true);
+    app.main.set_can_stop(true);
+    app.main.set_progress(0.5);
+    app.main.set_progress_text(texts.invoke_percentage(50));
+    scene.draw(&app, "updating", NORMAL);
+    scene.draw(&app, "updating-small", SMALL);
 }

@@ -21,6 +21,9 @@ pub struct Situation<'a> {
     pub state: &'a State,
     pub running: Option<Running<'a>>,
     pub end: Option<&'a End>,
+    /// Progress of the download of an update, then `Some(None)` while the program is replaced.
+    pub updating: Option<Option<f32>>,
+    pub updated: Option<Updated>,
     pub now: DateTime<Local>,
 }
 
@@ -60,6 +63,14 @@ pub enum End {
     Crashed,
 }
 
+/// How the last update ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Updated {
+    /// This version has just been installed.
+    Done,
+    Failed,
+}
+
 pub type Date = Option<DateTime<Local>>;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +95,13 @@ pub enum Screen {
         result: BackupResult,
         next: Next,
         has_list: bool,
+    },
+    /// See `Situation::updating`.
+    Updating(Option<f32>),
+    /// The usual state, with the result of the update.
+    Updated {
+        updated: Updated,
+        usual: Box<Screen>,
     },
 }
 
@@ -147,6 +165,20 @@ pub enum Next {
 }
 
 pub fn screen(situation: &Situation) -> Screen {
+    if let Some(progress) = situation.updating {
+        return Screen::Updating(progress);
+    }
+    let usual = usual_screen(situation);
+    match (situation.updated, &usual) {
+        // Backups work: anything else matters more than the update.
+        (Some(updated), Screen::Ready(_) | Screen::NoDisk { .. } | Screen::NotConfigured) => {
+            Screen::Updated { updated, usual: Box::new(usual) }
+        }
+        _ => usual,
+    }
+}
+
+fn usual_screen(situation: &Situation) -> Screen {
     match situation.running {
         Some(Running::Searching(disks)) => return Screen::Searching(disks.to_vec()),
         Some(Running::Review(disks)) => {
@@ -341,7 +373,16 @@ mod tests {
 
     fn show(config: &Config, volumes: &[Volume], state: &State, end: Option<&End>) -> Screen {
         let now = Local::now();
-        screen(&Situation { config: Some(config), volumes, state, running: None, end, now })
+        screen(&Situation {
+            config: Some(config),
+            volumes,
+            state,
+            running: None,
+            end,
+            updating: None,
+            updated: None,
+            now,
+        })
     }
 
     fn after(reports: Vec<DiskReport>, started: &[&str], state: &State) -> BackupResult {
@@ -362,6 +403,8 @@ mod tests {
             state: &state,
             running: None,
             end: None,
+            updating: None,
+            updated: None,
             now: Local::now(),
         };
         assert_eq!(screen(&situation), Screen::Unreadable);
@@ -417,6 +460,8 @@ mod tests {
             state: &state,
             running: Some(Running::Copying(&copying)),
             end: Some(&End::Crashed),
+            updating: None,
+            updated: Some(Updated::Failed),
             now: Local::now(),
         };
         assert_eq!(screen(&situation), Screen::Copying(copying.clone()));
@@ -425,6 +470,34 @@ mod tests {
         let names = ["A".to_owned()];
         situation.running = Some(Running::Searching(&names));
         assert_eq!(screen(&situation), Screen::Searching(names.to_vec()));
+    }
+
+    #[test]
+    fn result_of_an_update() {
+        let state = State::default();
+        let config = config(&["A"]);
+        let volumes = [volume("A", "E:"), volume("A", "F:")];
+        let mut situation = Situation {
+            config: Some(&config),
+            volumes: &volumes[..1],
+            state: &state,
+            running: None,
+            end: None,
+            updating: Some(Some(0.5)),
+            updated: Some(Updated::Failed),
+            now: Local::now(),
+        };
+        assert_eq!(screen(&situation), Screen::Updating(Some(0.5)));
+        situation.updating = None;
+        let Screen::Updated { updated: Updated::Failed, usual } = screen(&situation) else {
+            panic!()
+        };
+        assert!(matches!(*usual, Screen::Ready(_)));
+        // What prevents backups comes first.
+        situation.volumes = &volumes;
+        assert!(matches!(screen(&situation), Screen::SameIdentity(_)));
+        situation.config = None;
+        assert_eq!(screen(&situation), Screen::Unreadable);
     }
 
     #[test]

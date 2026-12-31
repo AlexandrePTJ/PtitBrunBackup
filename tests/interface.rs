@@ -2,17 +2,20 @@
 
 use std::cell::Cell;
 use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use ed25519_dalek::{Signer, SigningKey};
 use i_slint_backend_testing::{AccessibleLiveness, AccessibleRole, ElementHandle, ElementRoot};
 use ptitbrun_backup::engine::config::{Config, Disk, LanguageChoice};
 use ptitbrun_backup::engine::state::State;
 use ptitbrun_backup::platform::fake::FakePlatform;
-use ptitbrun_backup::platform::{Platform, Volume};
-use ptitbrun_backup::ui::{App, CardIcon, Page, Paths, SettingsRow, Theme};
+use ptitbrun_backup::platform::{InstanceLock, Platform, Volume};
+use ptitbrun_backup::ui::{App, CardIcon, Command, Page, Paths, SettingsRow, Theme, Updates};
+use ptitbrun_backup::update::{Asset, Description, Installer, Source, Version};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, ModelRc};
 use tempfile::TempDir;
@@ -1205,4 +1208,284 @@ fn stopping_when_the_search_has_just_ended() {
     assert!(!f.app.main.get_stop_asked());
     assert_eq!(f.app.main.get_state_title(), ONE);
     assert!(!f.path("disks/ONE/PtitBrunBackup").exists());
+}
+
+// --- Update ---
+
+const UP_TO_DATE: &str = "PtitBrunBackup is up to date";
+const UPDATE_FAILED: &str = "The update could not be done";
+
+/// Files of a release, whose program can be held in the middle.
+struct Release {
+    description: String,
+    program: Vec<u8>,
+    /// The end of the program waits for it.
+    gate: Arc<Mutex<()>>,
+}
+
+impl Source for Release {
+    fn open(&self, asset: Asset) -> io::Result<Box<dyn Read>> {
+        let content = match asset {
+            Asset::Description => self.description.clone().into_bytes(),
+            Asset::Signature => test_key().sign(self.description.as_bytes()).to_bytes().into(),
+            Asset::Program(_) => {
+                let (start, end) = self.program.split_at(self.program.len() / 2);
+                let end = Gated { gate: self.gate.clone(), end: io::Cursor::new(end.to_vec()) };
+                return Ok(Box::new(io::Cursor::new(start.to_vec()).chain(end)));
+            }
+        };
+        Ok(Box::new(io::Cursor::new(content)))
+    }
+}
+
+struct Gated {
+    gate: Arc<Mutex<()>>,
+    end: io::Cursor<Vec<u8>>,
+}
+
+impl Read for Gated {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let _open = self.gate.lock().unwrap();
+        self.end.read(buffer)
+    }
+}
+
+fn test_key() -> SigningKey {
+    SigningKey::from_bytes(&[1; 32])
+}
+
+thread_local! {
+    static PAGE_OPENED: Cell<bool> = const { Cell::new(false) };
+}
+
+impl Fixture {
+    /// Offers a newer version. Returns what holds its download when it is locked.
+    fn offer(&self, program: &[u8], folder: &str) -> Arc<Mutex<()>> {
+        let gate = Arc::new(Mutex::new(()));
+        let description = Description::new(Version(9, 0, 0), program).to_string();
+        let release = Release { description, program: program.to_vec(), gate: gate.clone() };
+        self.enable_updates(Box::new(release), folder);
+        gate
+    }
+
+    fn enable_updates(&self, source: Box<dyn Source>, folder: &str) {
+        let program = self.path(folder).join("app.exe");
+        if self.path(folder).is_dir() {
+            fs::write(&program, "installed").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        let lock_path = self.path("settings/instance.lock");
+        self.app.enable_updates(Updates {
+            source,
+            keys: vec![test_key().verifying_key().to_bytes()],
+            current: Version(1, 0, 0),
+            installer: Installer {
+                program,
+                data_dir: self.path("settings"),
+                arguments: Vec::new(),
+                lock: Mutex::new(InstanceLock::acquire(&lock_path).unwrap()),
+                lock_path,
+                patience: Duration::from_secs(3),
+            },
+            open_page: || PAGE_OPENED.set(true),
+        });
+    }
+
+    fn wait_offer(&self) {
+        self.wait("the update link", |app| app.main.get_can_update());
+    }
+
+    fn installed(&self) -> String {
+        fs::read_to_string(self.path("pc/app.exe")).unwrap()
+    }
+}
+
+#[test]
+fn an_update_is_offered_without_getting_in_the_way() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    assert!(!shows(&f.app.main, "Update"));
+    f.offer(b"program", "pc");
+    f.wait_offer();
+    assert!(shows(&f.app.main, "Update"));
+    assert_eq!(f.app.main.get_state_title(), ONE);
+    assert_eq!(f.buttons(), ["Back up"]);
+    // The main action still has the focus.
+    f.press(&[Key::Return]);
+    assert!(f.app.main.get_busy() || f.app.main.get_page() == Page::Review);
+    assert!(!shows(&f.app.main, "Update"));
+    f.wait_review();
+    assert!(!shows(&f.app.main, "Update"));
+    f.click(START);
+    f.wait_end();
+    assert!(shows(&f.app.main, "Update"));
+    f.click("Settings");
+    assert!(!shows(&f.app.main, "Update"));
+    assert_eq!(f.installed(), "installed");
+}
+
+#[test]
+fn a_source_that_fails_or_is_slow_changes_nothing() {
+    struct Silent(Arc<Mutex<()>>);
+    impl Source for Silent {
+        fn open(&self, _: Asset) -> io::Result<Box<dyn Read>> {
+            let _open = self.0.lock().unwrap();
+            Err(io::ErrorKind::NotConnected.into())
+        }
+    }
+    let f = Fixture::configured(&["ONE"]);
+    let gate = Arc::new(Mutex::new(()));
+    let held = gate.lock().unwrap();
+    f.enable_updates(Box::new(Silent(gate.clone())), "pc");
+    f.wait_title(ONE);
+    f.back_up();
+    drop(held);
+    std::thread::sleep(Duration::from_millis(50));
+    f.app.tick();
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+    assert!(!f.app.main.get_can_update());
+}
+
+#[test]
+fn an_update_can_be_stopped() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    f.back_up();
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+    let gate = f.offer(&[7; 200_000], "pc");
+    f.wait_offer();
+    let held = gate.lock().unwrap();
+    f.click("Update");
+    f.wait_title("Updating PtitBrunBackup…");
+    f.wait("half of the program", |app| app.main.get_progress_text() == "50%");
+    // Nothing else can be started in the meantime.
+    for command in [Command::BackUp, Command::OpenSettings, Command::Update] {
+        f.app.main.invoke_run(command);
+        assert_eq!(f.app.main.get_state_title(), "Updating PtitBrunBackup…");
+    }
+    assert!(!shows(&f.app.main, "Settings") && !shows(&f.app.main, "Update"));
+    // The button has the focus.
+    f.press(&[Key::Return]);
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+    assert!(shows(&f.app.main, "Update"));
+    drop(held);
+    std::thread::sleep(Duration::from_millis(100));
+    f.app.tick();
+    assert_eq!(f.installed(), "installed");
+    assert!(!f.path("pc/app.new.exe").exists());
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+}
+
+#[test]
+fn closing_during_the_download_needs_no_confirmation() {
+    let f = Fixture::configured(&["ONE"]);
+    let gate = f.offer(&[7; 200_000], "pc");
+    f.wait_offer();
+    f.app.main.show().unwrap();
+    let held = gate.lock().unwrap();
+    f.click("Update");
+    f.click("Close");
+    assert!(!f.app.main.window().is_visible());
+    assert!(!f.app.main.get_stop_asked());
+    drop(held);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(f.installed(), "installed");
+}
+
+#[test]
+fn a_failed_update_does_not_prevent_backups() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    f.offer(b"\0\0\0\0", "pc");
+    f.wait_offer();
+    f.click("Update");
+    f.wait_title(UPDATE_FAILED);
+    assert_eq!(f.sentence(), "Nothing has changed: backups work as usual.");
+    assert_eq!(f.installed(), "installed");
+    assert!(shows(&f.app.main, "Update"));
+    assert_eq!(f.buttons(), ["Back up"]);
+    f.back_up();
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+}
+
+#[test]
+fn a_failed_update_without_a_disk() {
+    let f = Fixture::configured(&[]);
+    f.offer(b"\0\0\0\0", "pc");
+    f.wait_offer();
+    f.click("Update");
+    f.wait_title(UPDATE_FAILED);
+    assert!(f.buttons().is_empty());
+    assert_eq!(f.app.main.get_waiting(), "No backup yet");
+    // Connecting a disk matters more.
+    fs::create_dir(f.path("disks/ONE")).unwrap();
+    f.wait_title(ONE);
+}
+
+#[test]
+fn the_page_is_opened_if_the_folder_cannot_be_modified() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    f.offer(b"program", "missing");
+    f.wait_offer();
+    f.click("Update");
+    f.wait("the page", |_| PAGE_OPENED.get());
+    assert_eq!(f.app.main.get_state_title(), ONE);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_window_closes_once_the_new_version_works() {
+    let f = Fixture::configured(&["ONE"]);
+    let confirmation = f.path("settings/updated");
+    let script = format!("#!/bin/sh\nsleep 0.3\nprintf 9.0.0 > '{}'\n", confirmation.display());
+    f.offer(script.as_bytes(), "pc");
+    f.wait_offer();
+    f.app.main.show().unwrap();
+    f.click("Update");
+    f.wait("the replacement", |app| app.main.get_progress_text() == "Restarting…");
+    // Too late to stop or to close: the previous version must be able to come back.
+    assert!(!f.app.main.get_can_stop());
+    f.close_window();
+    f.click("Close");
+    assert!(f.app.main.window().is_visible());
+    f.wait("the end", |app| !app.main.window().is_visible());
+    assert_eq!(f.installed(), script);
+}
+
+#[test]
+fn a_new_version_says_that_it_is_installed() {
+    let f = Fixture::configured(&["ONE"]);
+    check_updated(&f, 1);
+    f.back_up();
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+}
+
+#[test]
+fn a_new_version_without_a_disk() {
+    let f = Fixture::configured(&[]);
+    check_updated(&f, 0);
+    assert_eq!(f.app.main.get_waiting(), "No backup yet");
+    fs::create_dir(f.path("disks/ONE")).unwrap();
+    f.wait_title(ONE);
+}
+
+fn check_updated(f: &Fixture, buttons: usize) {
+    let shown = Rc::new(Cell::new(false));
+    let is_shown = shown.clone();
+    f.app.show_updated(move || is_shown.set(true));
+    assert!(!shown.get());
+    f.app.tick();
+    assert!(shown.get());
+    // The first list of disks is not a disk that has just been connected.
+    f.wait("the disks", |app| app.main.get_buttons().row_count() == buttons);
+    std::thread::sleep(Duration::from_millis(50));
+    f.app.tick();
+    assert_eq!(f.app.main.get_state_title(), UP_TO_DATE);
+    let sentence = format!("Version {} has just been installed.", env!("CARGO_PKG_VERSION"));
+    assert_eq!(f.sentence(), sentence);
 }
