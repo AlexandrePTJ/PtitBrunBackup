@@ -1,6 +1,8 @@
 //! Decides which state the main window shows. No text and no window here, so that every state can
 //! be tested directly.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Local};
 
 use crate::engine::config::Config;
@@ -24,8 +26,23 @@ pub struct Situation<'a> {
 #[derive(Clone, Copy)]
 pub enum Running<'a> {
     Searching(&'a [String]),
-    Copying { disk: &'a str, progress: f32 },
+    Copying(&'a Copying),
     Stopping,
+}
+
+/// What is known about a copy in progress.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Copying {
+    pub disk: String,
+    /// Over all disks, from 0 to 1.
+    pub progress: f32,
+    /// Number of files to copy to this disk.
+    pub files: usize,
+    /// Position of the current file, from 1. 0 before the first one.
+    pub position: usize,
+    /// Name of the current file.
+    pub file: String,
+    pub left: Option<Duration>,
 }
 
 /// How the last backup ended.
@@ -48,7 +65,7 @@ pub enum Screen {
     NoDisk { disks: Vec<(String, Date)>, overdue: bool },
     Ready(Vec<(Volume, Date)>),
     Searching(Vec<String>),
-    Copying { disk: String, progress: f32 },
+    Copying(Copying),
     Stopping,
     Ended { result: BackupResult, next: Next, has_list: bool },
 }
@@ -113,9 +130,7 @@ pub enum Next {
 pub fn screen(situation: &Situation) -> Screen {
     match situation.running {
         Some(Running::Searching(disks)) => return Screen::Searching(disks.to_vec()),
-        Some(Running::Copying { disk, progress }) => {
-            return Screen::Copying { disk: disk.to_owned(), progress };
-        }
+        Some(Running::Copying(copying)) => return Screen::Copying(copying.clone()),
         Some(Running::Stopping) => return Screen::Stopping,
         None => {}
     }
@@ -365,15 +380,16 @@ mod tests {
     #[test]
     fn a_running_backup_hides_everything_else() {
         let state = State::default();
+        let copying = Copying { disk: "A".into(), progress: 0.5, ..Copying::default() };
         let mut situation = Situation {
             config: None,
             volumes: &[],
             state: &state,
-            running: Some(Running::Copying { disk: "A", progress: 0.5 }),
+            running: Some(Running::Copying(&copying)),
             end: Some(&End::Crashed),
             now: Local::now(),
         };
-        assert_eq!(screen(&situation), Screen::Copying { disk: "A".into(), progress: 0.5 });
+        assert_eq!(screen(&situation), Screen::Copying(copying.clone()));
         situation.running = Some(Running::Stopping);
         assert_eq!(screen(&situation), Screen::Stopping);
         let names = ["A".to_owned()];

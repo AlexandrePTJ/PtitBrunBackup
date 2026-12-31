@@ -15,7 +15,7 @@ use chrono::Local;
 use ptitbrun_backup::engine::config::{Config, Disk};
 use ptitbrun_backup::engine::state::State;
 use ptitbrun_backup::platform::fake::FakePlatform;
-use ptitbrun_backup::ui::{App, Command, MainWindow, Page, Paths, Picture, Theme};
+use ptitbrun_backup::ui::{App, Command, MainWindow, Page, Paths, Picture, Texts, Theme};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, PlatformError, WindowAdapter};
 use slint::{ComponentHandle, Model, PhysicalSize, Rgb8Pixel};
@@ -259,6 +259,23 @@ fn motion(out: &Path, language: &str) {
     theme.set_keyboard(true);
     app.main.set_picture(Picture::Copying);
     scene.draw(&app, "still", NORMAL);
+
+    fs::write(scene.path("pc/Documents/large.bin"), vec![1u8; 900 << 20]).unwrap();
+    app.main.invoke_run(Command::BackUp);
+    wait(&app, "the copy", |main| main.get_progress() > 0.1);
+    let texts = app.main.global::<Texts>();
+    app.main.set_files(texts.invoke_file_position("12 312".into(), "12 340".into()));
+    app.main.set_time_left(texts.invoke_minutes_left(25));
+    scene.draw(&app, "copy", NORMAL);
+    app.main.set_current_file(
+        "Compte rendu de la réunion du conseil d’école, version finale corrigée.docx".into(),
+    );
+    scene.draw(&app, "copy-small", SMALL);
+    theme.invoke_force_dark(true);
+    scene.draw(&app, "copy-dark", NORMAL);
+    app.main.invoke_stop();
+    app.main.invoke_answer_stop(true);
+    wait(&app, "the end", |main| !main.get_busy());
 }
 
 fn problems(out: &Path, language: &str) {

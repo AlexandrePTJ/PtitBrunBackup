@@ -1,6 +1,7 @@
 //! Window of the application, and the link between it, the engine and the disks.
 
 mod app;
+mod estimate;
 mod pace;
 mod screen;
 mod texts;

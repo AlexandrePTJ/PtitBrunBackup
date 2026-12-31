@@ -51,6 +51,8 @@ pub enum Event {
     /// Writing to a disk starts.
     DiskStarted {
         name: String,
+        /// Number of files to copy to this disk.
+        files: usize,
     },
     /// Bytes processed over all disks.
     Progress {
@@ -127,7 +129,8 @@ pub fn run(
             if cancelled() {
                 return Err(Failure::Cancelled);
             }
-            observer.event(Event::DiskStarted { name: target.name.clone() });
+            let files = plan.folders.iter().map(|(_, folder)| folder.copies.len()).sum();
+            observer.event(Event::DiskStarted { name: target.name.clone(), files });
             observer.event(Event::Progress { done: finished, total });
             let root = extended(&target.root);
             let base = root.join(BACKUP_DIR);

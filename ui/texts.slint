@@ -76,8 +76,17 @@ export global Texts {
         @tr("This can take a few minutes. You can walk away.")
     }
     pure public function copying(disk: string) -> string { @tr("Backing up to {}…", disk) }
-    pure public function copying-help() -> string {
-        @tr("You can walk away. Leave the disk connected.")
+    pure public function one-file-to-copy() -> string { @tr("1 file to copy") }
+    pure public function files-to-copy(total: string) -> string { @tr("{} files to copy", total) }
+    pure public function file-position(position: string, total: string) -> string {
+        @tr("File {0} of {1}", position, total)
+    }
+    pure public function seconds-left() -> string { @tr("Less than a minute left") }
+    pure public function minutes-left(n: int) -> string {
+        @tr("About {n} minute left" | "About {n} minutes left" % n)
+    }
+    pure public function hours-left(n: int) -> string {
+        @tr("About {n} hour left" | "About {n} hours left" % n)
     }
     pure public function stopping() -> string { @tr("Stopping…") }
     pure public function stopping-help() -> string {

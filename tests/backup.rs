@@ -611,3 +611,34 @@ fn very_long_paths() {
     assert_eq!(inside(base.join("Documents")), "newer");
     assert_eq!(inside(base.join(ARCHIVE_DIR).join("2026-12-31_1430").join("Documents")), "old");
 }
+
+#[test]
+fn each_disk_announces_its_number_of_files() {
+    let setup = Setup::new();
+    let docs = setup.dir.path().join("pc/Documents");
+    fs::write(docs.join("a.txt"), "a").unwrap();
+    fs::write(docs.join("b.txt"), "b").unwrap();
+    // The second disk already has one of them.
+    let copy = setup.dir.path().join("two/PtitBrunBackup/Documents");
+    fs::create_dir_all(&copy).unwrap();
+    fs::copy(docs.join("a.txt"), copy.join("a.txt")).unwrap();
+    let modified = fs::metadata(docs.join("a.txt")).unwrap().modified().unwrap();
+    fs::File::options()
+        .write(true)
+        .open(copy.join("a.txt"))
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+
+    let probe = Probe::default();
+    run(&setup.job, &|| setup.now.get(), &setup.cancel, &probe);
+    let events = probe.events.borrow();
+    let started: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::DiskStarted { name, files } => Some((name.as_str(), *files)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, [("one", 2), ("two", 1)]);
+}

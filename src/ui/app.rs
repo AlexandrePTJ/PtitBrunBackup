@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::Local;
 use slint::{
@@ -16,7 +16,8 @@ use slint::{
     TimerMode, VecModel, Window,
 };
 
-use super::screen::{self, End, Situation};
+use super::estimate::Estimate;
+use super::screen::{self, Copying, End, Situation};
 use super::worker::{Backup, Message};
 use super::{Command, MainWindow, Page, SettingsRow, Texts, Theme, texts};
 use crate::engine::config::{Config, Disk, FolderRejection, LanguageChoice, Unreadable};
@@ -87,7 +88,8 @@ struct Running {
     disks: Vec<String>,
     /// Names of those on which writing has started. The last one is being written.
     started: Vec<String>,
-    progress: f32,
+    copying: Copying,
+    estimate: Estimate,
     question: Option<Question>,
     /// The user asked to stop, and must confirm.
     stop_asked: Option<Stop>,
@@ -239,7 +241,8 @@ impl App {
             disks: disks.iter().map(|d| d.name.clone()).collect(),
             backup: Backup::start(self.platform.clone(), config, disks),
             started: Vec::new(),
-            progress: 0.0,
+            copying: Copying::default(),
+            estimate: Estimate::default(),
             question: None,
             stop_asked: None,
             stopping: None,
@@ -262,13 +265,31 @@ impl App {
                     changed = true;
                     continue;
                 }
+                Ok(Message::File(path)) => {
+                    running.copying.position += 1;
+                    running.copying.file = texts::folder_name(&path).into();
+                    changed = true;
+                    continue;
+                }
                 Ok(Message::Event(event)) => {
                     match event {
                         Event::Analyzing => {}
-                        Event::DiskStarted { name } => running.started.push(name),
+                        Event::DiskStarted { name, files } => {
+                            running.started.push(name.clone());
+                            running.copying = Copying {
+                                disk: name,
+                                files,
+                                position: 0,
+                                file: String::new(),
+                                ..std::mem::take(&mut running.copying)
+                            };
+                        }
                         Event::Progress { done, total } => {
-                            running.progress =
+                            let copying = &mut running.copying;
+                            copying.progress =
                                 if total == 0 { 1.0 } else { (done as f64 / total as f64) as f32 };
+                            running.estimate.update(Instant::now(), copying.progress);
+                            copying.left = running.estimate.left();
                         }
                         Event::DiskCompleted { volume_id, at } => {
                             data.state.set_last_backup(&volume_id, at);
@@ -520,6 +541,9 @@ impl App {
         let view = texts::state_view(texts, &shown, now);
         main.set_state_title(view.title);
         main.set_state_sentence(view.sentence);
+        main.set_files(view.files);
+        main.set_current_file(view.current_file);
+        main.set_time_left(view.time_left);
         main.set_picture(view.picture);
         update_model(&main.get_cards(), view.cards, |model| main.set_cards(model));
         main.set_two_columns(view.two_columns);
@@ -536,7 +560,7 @@ impl App {
         let main = &self.main;
         let stop = data.running.as_ref().and_then(|r| r.stop_asked.map(|stop| (r, stop)));
         if let Some((running, stop)) = stop {
-            let progress = || texts::percentage(texts, running.progress);
+            let progress = || texts::percentage(texts, running.copying.progress);
             main.set_stop_sentence(match stop {
                 _ if running.started.is_empty() => texts.invoke_stop_early(),
                 Stop::Backup => texts.invoke_stop_at(progress()),
@@ -636,7 +660,7 @@ impl Running {
     fn phase(&self) -> screen::Running<'_> {
         match self.started.last() {
             _ if self.stopping.is_some() => screen::Running::Stopping,
-            Some(disk) => screen::Running::Copying { disk, progress: self.progress },
+            Some(_) => screen::Running::Copying(&self.copying),
             None => screen::Running::Searching(&self.disks),
         }
     }

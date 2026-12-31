@@ -54,6 +54,10 @@ component CardView inherits Rectangle {
 component StatePage {
     in property <string> title;
     in property <string> sentence;
+    // During a copy, in place of the sentence.
+    in property <string> files;
+    in property <string> current-file;
+    in property <string> time-left;
     in property <Picture> picture;
     in property <[Card]> cards;
     in property <bool> two-columns;
@@ -86,7 +90,8 @@ component StatePage {
             middle := ScrollView {
                 vertical-stretch: 1;
                 min-height: 0;
-                property <length> text-height: root.sentence == "" ? 0px : sentence.preferred-height + 2px;
+                property <length> text-height: root.files != "" ? 52px
+                    : root.sentence == "" ? 0px : sentence.preferred-height + 2px;
                 property <length> cards-height: root.cards.length == 0 ? 0px : cards.preferred-height + 14px;
                 property <length> free: self.height - self.text-height - self.cards-height;
                 content-width: self.width;
@@ -98,6 +103,26 @@ component StatePage {
                     text: root.sentence;
                     font-size: 17px;
                     color: Theme.secondary-text;
+                }
+                // Not announced by screen readers: they would never stop talking. One line each, so that
+                // the picture does not move from one file to the next.
+                if root.files != "": VerticalLayout {
+                    y: 2px;
+                    height: 50px;
+                    Label {
+                        text: root.files;
+                        font-size: 17px;
+                        horizontal-alignment: center;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                    Label {
+                        text: root.current-file;
+                        color: Theme.secondary-text;
+                        horizontal-alignment: center;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
                 }
                 if middle.free >= 96px + 22px: Scene {
                     y: middle.text-height + 10px;
@@ -145,6 +170,7 @@ component StatePage {
                 value: root.progress;
                 searching: root.searching;
                 text: root.progress-text;
+                time-left: root.time-left;
                 can-stop: root.can-stop;
                 enabled: root.enabled;
                 stop => { root.stop(); }
@@ -562,6 +588,9 @@ export component MainWindow inherits Window {
 
     in property <string> state-title;
     in property <string> state-sentence;
+    in property <string> files;
+    in property <string> current-file;
+    in property <string> time-left;
     in property <Picture> picture;
     in property <[Card]> cards;
     in property <bool> two-columns;
@@ -639,6 +668,9 @@ export component MainWindow inherits Window {
             height: 100%;
             title: root.state-title;
             sentence: root.state-sentence;
+            files: root.files;
+            current-file: root.current-file;
+            time-left: root.time-left;
             picture: root.picture;
             cards: root.cards;
             two-columns: root.two-columns;

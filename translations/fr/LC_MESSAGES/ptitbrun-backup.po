@@ -136,8 +136,27 @@ msgstr "Cela peut prendre quelques minutes. Vous pouvez vous éloigner."
 msgid "Backing up to {}…"
 msgstr "Sauvegarde vers {}…"
 
-msgid "You can walk away. Leave the disk connected."
-msgstr "Vous pouvez vous éloigner. Laissez le disque branché."
+msgid "1 file to copy"
+msgstr "1 fichier à copier"
+
+msgid "{} files to copy"
+msgstr "{} fichiers à copier"
+
+msgid "File {0} of {1}"
+msgstr "Fichier {0} sur {1}"
+
+msgid "Less than a minute left"
+msgstr "Moins d’une minute"
+
+msgid "About {n} minute left"
+msgid_plural "About {n} minutes left"
+msgstr[0] "Environ {n} minute"
+msgstr[1] "Environ {n} minutes"
+
+msgid "About {n} hour left"
+msgid_plural "About {n} hours left"
+msgstr[0] "Environ {n} heure"
+msgstr[1] "Environ {n} heures"
 
 msgid "Stopping…"
 msgstr "Arrêt en cours…"

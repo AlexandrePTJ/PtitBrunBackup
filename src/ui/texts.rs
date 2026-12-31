@@ -2,11 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use chrono::{DateTime, Local};
 use slint::SharedString;
 
-use super::screen::{BackupResult, Date, DiskResult, Extent, Next, Screen, Verdict, listed};
+use super::screen::{
+    BackupResult, Copying, Date, DiskResult, Extent, Next, Screen, Verdict, listed,
+};
 use super::{ActionButton, Card, CardIcon, Command, ListRow, Picture, Texts};
 use crate::engine::config::FolderRejection;
 use crate::engine::report::{DiskReport, Failure, Reason};
@@ -95,6 +98,10 @@ fn names(texts: &Texts, disks: &[SharedString]) -> SharedString {
 pub struct StateView {
     pub title: SharedString,
     pub sentence: SharedString,
+    /// Position among the files to copy, and name of the current one.
+    pub files: SharedString,
+    pub current_file: SharedString,
+    pub time_left: SharedString,
     pub picture: Picture,
     pub cards: Vec<Card>,
     pub two_columns: bool,
@@ -172,14 +179,16 @@ pub fn state_view(texts: &Texts, screen: &Screen, now: DateTime<Local>) -> State
                 ..StateView::default()
             }
         }
-        Screen::Copying { disk, progress } => StateView {
-            title: texts.invoke_copying(disk_name(texts, disk)),
-            sentence: texts.invoke_copying_help(),
+        Screen::Copying(copying) => StateView {
+            title: texts.invoke_copying(disk_name(texts, &copying.disk)),
+            files: files(texts, copying),
+            current_file: copying.file.as_str().into(),
+            time_left: copying.left.map(|left| time_left(texts, left)).unwrap_or_default(),
             picture: Picture::Copying,
             busy: true,
             can_stop: true,
-            progress: *progress,
-            progress_text: percentage(texts, *progress),
+            progress: copying.progress,
+            progress_text: percentage(texts, copying.progress),
             ..StateView::default()
         },
         Screen::Stopping => StateView {
@@ -191,6 +200,27 @@ pub fn state_view(texts: &Texts, screen: &Screen, now: DateTime<Local>) -> State
             ..StateView::default()
         },
         Screen::Ended { result, next, has_list } => ended(texts, result, next, *has_list),
+    }
+}
+
+fn files(texts: &Texts, copying: &Copying) -> SharedString {
+    match (copying.position, copying.files) {
+        // Only files to archive.
+        (_, 0) => SharedString::new(),
+        (0, 1) => texts.invoke_one_file_to_copy(),
+        (0, total) => texts.invoke_files_to_copy(number(texts, total)),
+        (position, total) => {
+            texts.invoke_file_position(number(texts, position), number(texts, total))
+        }
+    }
+}
+
+fn time_left(texts: &Texts, left: Duration) -> SharedString {
+    let round = |unit: f64| (left.as_secs_f64() / unit).round() as i32;
+    match round(60.0) {
+        _ if left.as_secs() < 60 => texts.invoke_seconds_left(),
+        minutes @ ..90 => texts.invoke_minutes_left(minutes),
+        _ => texts.invoke_hours_left(round(3600.0)),
     }
 }
 
@@ -620,6 +650,38 @@ mod tests {
                 let expected =
                     if french { english.replace(',', "\u{a0}") } else { english.to_owned() };
                 assert_eq!(number(texts, n), expected);
+            }
+        });
+    }
+
+    #[test]
+    fn copy_in_progress() {
+        in_both_languages(|texts, french| {
+            let mut copying = Copying { files: 1038, ..Copying::default() };
+            let expected =
+                if french { "1\u{a0}038 fichiers à copier" } else { "1,038 files to copy" };
+            assert_eq!(files(texts, &copying), expected);
+            copying.position = 12;
+            let expected = if french { "Fichier 12 sur 1\u{a0}038" } else { "File 12 of 1,038" };
+            assert_eq!(files(texts, &copying), expected);
+            copying = Copying { files: 1, ..Copying::default() };
+            assert_eq!(
+                files(texts, &copying),
+                if french { "1 fichier à copier" } else { "1 file to copy" }
+            );
+            copying.files = 0;
+            assert_eq!(files(texts, &copying), "");
+
+            for (seconds, english, french_text) in [
+                (0, "Less than a minute left", "Moins d’une minute"),
+                (59, "Less than a minute left", "Moins d’une minute"),
+                (60, "About 1 minute left", "Environ 1 minute"),
+                (170, "About 3 minutes left", "Environ 3 minutes"),
+                (5340, "About 89 minutes left", "Environ 89 minutes"),
+                (7000, "About 2 hours left", "Environ 2 heures"),
+            ] {
+                let expected = if french { french_text } else { english };
+                assert_eq!(time_left(texts, Duration::from_secs(seconds)), expected);
             }
         });
     }

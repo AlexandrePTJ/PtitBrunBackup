@@ -18,6 +18,8 @@ use crate::platform::{DiskStatus, Platform, disk_status};
 
 pub enum Message {
     Event(Event),
+    /// The copy of this file starts.
+    File(PathBuf),
     /// The backup waits for [`Backup::answer`].
     Confirm {
         disk: String,
@@ -41,13 +43,14 @@ struct Link {
     /// Root of the disk being written, to end the wait of `pace` if it is unplugged.
     roots: RefCell<Vec<(String, PathBuf)>>,
     current_root: RefCell<Option<PathBuf>>,
+    current_file: RefCell<PathBuf>,
 }
 
 impl Observer for Link {
     fn event(&self, event: Event) {
         if let Some(pace) = &self.pace {
             match &event {
-                Event::DiskStarted { name } => {
+                Event::DiskStarted { name, .. } => {
                     // Disks are processed in order, and some may have been set aside.
                     let mut roots = self.roots.borrow_mut();
                     let index = roots.iter().position(|(n, _)| n == name);
@@ -58,6 +61,10 @@ impl Observer for Link {
                 _ => {}
             }
         }
+        if matches!(event, Event::DiskStarted { .. }) {
+            // The next disk may start with the same file.
+            self.current_file.take();
+        }
         let is_search = matches!(event, Event::Analyzing);
         let _ = self.messages.send(Message::Event(event));
         if let Some(pace) = self.pace.as_ref().filter(|_| is_search) {
@@ -65,7 +72,11 @@ impl Observer for Link {
         }
     }
 
-    fn step(&self, step: Step, _source: &Path) {
+    fn step(&self, step: Step, source: &Path) {
+        if *self.current_file.borrow() != source {
+            self.current_file.replace(source.to_owned());
+            let _ = self.messages.send(Message::File(source.to_owned()));
+        }
         if let Some(pace) = &self.pace {
             pace.catch_up(step == Step::Write, self.current_root.borrow().as_ref(), |done| {
                 let progress = Event::Progress { done, total: SCALE };
@@ -96,6 +107,7 @@ impl Backup {
                 pace: platform.simulated_duration().map(|d| Pace::new(d, thread_cancel.clone())),
                 roots: RefCell::default(),
                 current_root: RefCell::default(),
+                current_file: RefCell::default(),
             };
             let reports = back_up(&*platform, &config, &disks, &thread_cancel, &link);
             let _ = link.messages.send(Message::Finished(reports));

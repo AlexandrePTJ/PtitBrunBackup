@@ -958,3 +958,38 @@ fn a_simulated_disconnection_is_seen_at_once() {
     f.wait_title("The backup stopped");
     assert!(start.elapsed() < Duration::from_secs(1));
 }
+
+#[test]
+fn the_copy_shows_the_files_and_the_time_left() {
+    let mut f = Fixture::configured(&["ONE"]);
+    for name in ["b.txt", "c.txt"] {
+        fs::write(f.path("pc/Documents").join(name), "hello").unwrap();
+    }
+    let duration = Some(Duration::from_secs(9));
+    let disks = FakePlatform { disks_dir: f.path("disks"), language: None, duration };
+    (f.app, f.pick) = start_on(f.dir.path(), Arc::new(disks));
+    f.wait_title(ONE);
+    f.click("Back up");
+    let mut seen = Vec::new();
+    let mut time_left = false;
+    let start = Instant::now();
+    while f.app.main.get_state_title() != SAFE {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+        f.app.tick();
+        let shown = (f.app.main.get_files(), f.app.main.get_current_file());
+        if !shown.1.is_empty() && seen.last() != Some(&shown) {
+            seen.push(shown);
+        }
+        time_left |= f.app.main.get_time_left() == "Less than a minute left";
+    }
+    let positions: Vec<_> = seen.iter().map(|(files, _)| files.as_str()).collect();
+    assert_eq!(positions, ["File 1 of 3", "File 2 of 3", "File 3 of 3"]);
+    let mut names: Vec<_> = seen.iter().map(|(_, name)| name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["a.txt", "b.txt", "c.txt"]);
+    assert!(time_left);
+    // Nothing of it remains on the result.
+    assert_eq!(f.app.main.get_files(), "");
+    assert_eq!(f.app.main.get_time_left(), "");
+}

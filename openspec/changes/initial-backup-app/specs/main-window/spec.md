@@ -64,7 +64,7 @@ When no authorized disk is connected, the window SHALL show how long ago the las
 - **THEN** the title names the connected disk
 
 ### Requirement: Progress
-During a backup, the window SHALL show a search phase, then the current disk and a percentage based on the total volume to copy across all disks, and remain responsive. Access to the settings SHALL be hidden until the backup ends.
+During a backup, the window SHALL show a search phase, then the current disk and a percentage based on the total volume to copy across all disks, and remain responsive. It SHALL also show the number of files to copy to that disk, the position and name of the current file, and an estimate of the time left for the whole backup. Access to the settings SHALL be hidden until the backup ends.
 
 #### Scenario: Search
 - **WHEN** the application is comparing files
@@ -73,6 +73,14 @@ During a backup, the window SHALL show a search phase, then the current disk and
 #### Scenario: Copy in progress
 - **WHEN** half of the volume to copy has been copied
 - **THEN** the progress shows about 50% and the name of the disk being written
+
+#### Scenario: Current file
+- **WHEN** the 12th of 340 files is being copied
+- **THEN** the window shows "File 12 of 340" and the name of the file, shortened if it does not fit on one line
+
+#### Scenario: Time left
+- **WHEN** the copy has lasted long enough to know its speed
+- **THEN** an approximate time left is shown, rounded to the minute; before that, none is shown
 
 ### Requirement: Interrupting a backup
 The window SHALL offer to stop the backup during the search and the copy. Stopping and closing the window SHALL both require confirmation, and the backup SHALL continue while the question is shown.
