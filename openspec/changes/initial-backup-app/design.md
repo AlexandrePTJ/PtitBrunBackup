@@ -22,7 +22,7 @@ New project, developed on Linux and run on Windows 10/11 without administrator r
 
 ### Rust and Slint
 Rust produces a standalone executable and forces I/O errors to be handled. Slint provides a declarative interface, and its software renderer avoids depending on the graphics driver.
-The choice was reviewed against the final design: dashed frames, SVG illustrations, an embedded font, a custom title bar, dark theme and animation were all reproduced in a prototype, since removed (commit `620f330`), within 1 to 2 pixels of the mockups.
+The choice was reviewed against the final design: dashed frames, SVG illustrations, an embedded font, a custom title bar, dark theme and animation were all reproduced in a prototype, since removed (commit `ead841d`), within 1 to 2 pixels of the mockups.
 Rejected: egui (centered, wrapping and resizable layouts are harder, no gain here), Tauri (closest to the HTML mockups but adds a web stack and WebView2; fallback if the prototype fails on Windows), C#/Avalonia (viable, Rust preferred).
 
 ### Interface design
