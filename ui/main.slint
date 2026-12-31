@@ -1,0 +1,292 @@
+import { Button, Palette, ProgressIndicator, ScrollView, VerticalBox } from "std-widgets.slint";
+
+export struct DiskRow {
+    name: string,
+    detail: string,
+    age: string,
+    connected: bool,
+}
+
+export enum Outcome { success, warning, failure }
+
+export struct ResultRow {
+    disk: string,
+    text: string,
+    outcome: Outcome,
+    has-details: bool,
+}
+
+export enum Dialog { none, massive, closing, details }
+
+component Dot inherits Rectangle {
+    width: 12px;
+    height: 12px;
+    border-radius: 6px;
+}
+
+component DialogBox inherits Rectangle {
+    in property <string> title;
+    background: #00000080;
+    // Blocks the content behind.
+    TouchArea { }
+    Rectangle {
+        width: parent.width - 48px;
+        height: min(parent.height - 48px, box.preferred-height);
+        background: Palette.background;
+        border-radius: 8px;
+        box := VerticalBox {
+            padding: 20px;
+            spacing: 14px;
+            Text {
+                text: root.title;
+                font-size: 18px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            @children
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    in property <[DiskRow]> disks;
+    in property <string> message;
+    in property <bool> can-back-up;
+    in property <bool> can-configure;
+    in property <bool> running;
+    in property <float> progress;
+    // Unknown during the analysis.
+    in property <bool> progress-known;
+    in property <[ResultRow]> results;
+    in property <[string]> reminders;
+    in property <Dialog> dialog;
+    in property <string> dialog-title;
+    in property <[string]> dialog-lines;
+    in property <string> dialog-question;
+
+    callback back-up;
+    callback configure;
+    callback show-details(int);
+    // Answer to the current dialog.
+    callback answer(bool);
+
+    // Also used to find the window of the running instance: not translated.
+    title: "PtitBrunBackup";
+    preferred-width: 560px;
+    preferred-height: 520px;
+    min-width: 460px;
+    min-height: 440px;
+
+    VerticalBox {
+        padding: 20px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            Text {
+                text: @tr("My backups");
+                font-size: 22px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: @tr("Settings");
+                enabled: root.can-configure;
+                clicked => { root.configure(); }
+            }
+        }
+
+        for disk in root.disks: Rectangle {
+            background: Palette.control-background;
+            border-radius: 6px;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Dot { background: disk.connected ? #2e9e4f : #9a9a9a; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: disk.name;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: disk.detail;
+                        wrap: word-wrap;
+                        opacity: 0.75;
+                    }
+                    Text {
+                        text: disk.age;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.message;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            font-size: 14px;
+        }
+
+        if !root.running: HorizontalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Back up");
+                primary: true;
+                enabled: root.can-back-up;
+                min-width: 220px;
+                min-height: 52px;
+                clicked => { root.back-up(); }
+            }
+        }
+        if root.running: HorizontalLayout {
+            height: 52px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                ProgressIndicator {
+                    progress: root.progress;
+                    indeterminate: !root.progress-known;
+                }
+            }
+            if root.progress-known: Text {
+                width: 48px;
+                text: @tr("{}%", floor(root.progress * 100));
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                padding-right: 12px;
+                for result[index] in root.results: HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        padding-top: 4px;
+                        alignment: start;
+                        Dot {
+                            background: result.outcome == Outcome.success ? #2e9e4f
+                                : result.outcome == Outcome.warning ? #e08a00 : #d13438;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: start;
+                        Text {
+                            text: result.disk;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: result.text;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if result.has-details: VerticalLayout {
+                        alignment: start;
+                        Button {
+                            text: @tr("Details");
+                            clicked => { root.show-details(index); }
+                        }
+                    }
+                }
+                for reminder in root.reminders: Text {
+                    text: reminder;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    if root.dialog == Dialog.massive: DialogBox {
+        title: root.dialog-title;
+        ScrollView {
+            min-height: 60px;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 6px;
+                padding-right: 12px;
+                for line in root.dialog-lines: Text {
+                    text: line;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Text {
+            text: root.dialog-question;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: @tr("Continue anyway");
+                clicked => { root.answer(true); }
+            }
+            Button {
+                text: @tr("Do not back up");
+                primary: true;
+                clicked => { root.answer(false); }
+            }
+        }
+    }
+
+    if root.dialog == Dialog.closing: DialogBox {
+        title: @tr("A backup is in progress");
+        Text {
+            text: @tr("If you close now, the backup will be incomplete. You can start it again later.");
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: @tr("Stop and close");
+                clicked => { root.answer(true); }
+            }
+            Button {
+                text: @tr("Keep backing up");
+                primary: true;
+                clicked => { root.answer(false); }
+            }
+        }
+    }
+
+    if root.dialog == Dialog.details: DialogBox {
+        title: root.dialog-title;
+        ScrollView {
+            min-height: 220px;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 6px;
+                padding-right: 12px;
+                for line in root.dialog-lines: Text {
+                    text: line;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            Button {
+                text: @tr("Close");
+                primary: true;
+                clicked => { root.answer(true); }
+            }
+        }
+    }
+}

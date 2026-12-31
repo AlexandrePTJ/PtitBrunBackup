@@ -1,0 +1,178 @@
+//! Windows implementation. Nothing here requires administrator rights.
+
+use std::ffi::c_void;
+use std::path::PathBuf;
+
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+use windows::Win32::Storage::FileSystem::{
+    BusTypeUsb, CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, OPEN_EXISTING,
+};
+use windows::Win32::System::Diagnostics::Debug::{
+    SEM_FAILCRITICALERRORS, SetThreadErrorMode, THREAD_ERROR_MODE,
+};
+use windows::Win32::System::IO::DeviceIoControl;
+use windows::Win32::System::Ioctl::{
+    IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR,
+    STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+};
+use windows::core::{HSTRING, PCWSTR, PWSTR};
+
+use super::{Platform, Volume};
+
+const DRIVE_REMOVABLE: u32 = 2;
+const DRIVE_FIXED: u32 = 3;
+
+pub struct WindowsPlatform;
+
+impl Platform for WindowsPlatform {
+    fn external_volumes(&self) -> Vec<Volume> {
+        // Without this, an empty card reader could open an "insert a disk" window.
+        let mut previous = THREAD_ERROR_MODE::default();
+        // SAFETY: plain calls, `previous` outlives them.
+        let changed =
+            unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&mut previous)) }.is_ok();
+        let drives = unsafe { GetLogicalDrives() };
+        let volumes = (0..26u8)
+            .filter(|n| drives & (1 << n) != 0)
+            .filter_map(|n| external_volume(char::from(b'A' + n)))
+            .collect();
+        if changed {
+            let _ = unsafe { SetThreadErrorMode(previous, None) };
+        }
+        volumes
+    }
+
+    fn display_language(&self) -> Option<String> {
+        let mut count = 0;
+        let mut length = 0;
+        // SAFETY: the first call only computes the length, the second one receives a buffer of
+        // that length.
+        unsafe {
+            GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, None, &mut length).ok()?;
+            let mut buffer = vec![0u16; length as usize];
+            GetUserPreferredUILanguages(
+                MUI_LANGUAGE_NAME,
+                &mut count,
+                Some(PWSTR(buffer.as_mut_ptr())),
+                &mut length,
+            )
+            .ok()?;
+            Some(until_nul(&buffer))
+        }
+    }
+}
+
+fn external_volume(letter: char) -> Option<Volume> {
+    let root = format!("{letter}:\\");
+    let wide_root = HSTRING::from(&root);
+    // SAFETY: `wide_root` is a valid string during the call.
+    let drive_type = unsafe { GetDriveTypeW(&wide_root) };
+    if !matches!(drive_type, DRIVE_REMOVABLE | DRIVE_FIXED) || !is_usb(letter) {
+        return None;
+    }
+
+    let mut label = [0u16; 261];
+    let mut serial = 0;
+    let mut free_bytes = 0;
+    // SAFETY: all buffers are valid during the calls.
+    unsafe {
+        GetVolumeInformationW(&wide_root, Some(&mut label), Some(&mut serial), None, None, None)
+            .ok()?;
+        GetDiskFreeSpaceExW(&wide_root, Some(&mut free_bytes), None, None).ok()?;
+    }
+    Some(Volume {
+        id: format!("{:04X}-{:04X}", serial >> 16, serial & 0xFFFF),
+        name: until_nul(&label),
+        letter: format!("{letter}:"),
+        root: PathBuf::from(root),
+        free_bytes,
+    })
+}
+
+/// USB hard drives are often presented as fixed disks, only the bus tells them apart.
+fn is_usb(letter: char) -> bool {
+    struct Device(HANDLE);
+    impl Drop for Device {
+        fn drop(&mut self) {
+            // SAFETY: the handle is valid and closed once.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    let path = HSTRING::from(format!(r"\\.\{letter}:"));
+    let query = STORAGE_PROPERTY_QUERY {
+        PropertyId: StorageDeviceProperty,
+        QueryType: PropertyStandardQuery,
+        ..Default::default()
+    };
+    let mut descriptor = STORAGE_DEVICE_DESCRIPTOR::default();
+    // SAFETY: the pointers and sizes describe local variables. The descriptor is truncated to the
+    // size of the structure, which is allowed.
+    unsafe {
+        // Asking for no access right is enough to query properties.
+        let Ok(handle) = CreateFileW(
+            &path,
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        ) else {
+            return false;
+        };
+        let device = Device(handle);
+        DeviceIoControl(
+            device.0,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            Some((&raw const query).cast::<c_void>()),
+            size_of_val(&query) as u32,
+            Some((&raw mut descriptor).cast::<c_void>()),
+            size_of_val(&descriptor) as u32,
+            None,
+            None,
+        )
+        .is_ok()
+            && descriptor.BusType == BusTypeUsb
+    }
+}
+
+fn until_nul(text: &[u16]) -> String {
+    let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+    String::from_utf16_lossy(&text[..end])
+}
+
+/// Brings the window of the running instance to the front.
+pub fn activate_window(title: &str) {
+    // SAFETY: plain calls with a valid title.
+    unsafe {
+        if let Ok(window) = FindWindowW(PCWSTR::null(), &HSTRING::from(title)) {
+            if IsIconic(window).as_bool() {
+                let _ = ShowWindow(window, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(window);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_drive_is_not_external() {
+        let system = std::env::var("SystemDrive").unwrap();
+        assert!(WindowsPlatform.external_volumes().iter().all(|v| v.letter != system));
+    }
+
+    #[test]
+    fn display_language_is_a_tag() {
+        let tag = WindowsPlatform.display_language().unwrap();
+        assert!(tag.len() >= 2 && tag.is_ascii(), "{tag}");
+    }
+}

@@ -91,7 +91,9 @@ destination = "Photos"
 Changing the language rewrites the last saved configuration with only the `language` field updated, so pending edits in the window are not saved by accident.
 
 ### Translations
-English is the source language in code, and French is provided as a translation embedded in the executable. Slint's translation mechanism is the first choice, provided it supports embedded translations, plurals and switching at runtime; this is checked by a prototype before building the windows. The fallback is Fluent, with texts passed to the interface as properties. Either way, an automated check compares both languages and fails on any missing entry.
+English is the source language in code, and French is provided as a gettext `.po` file embedded in the executable. The prototype confirmed that Slint covers the need by itself: `with_bundled_translations` in the build script, plurals in `@tr`, and `select_bundled_translation` to switch at runtime. Fluent, the planned fallback, is not needed.
+
+Texts that depend on data (errors, sizes, ages) are functions of a Slint global, `Texts`, called from Rust. Everything therefore goes through a single translation file. After a change of language, the application recomputes all displayed texts. A test compares the interface files with the French file and fails on any missing, unused or inconsistent entry.
 
 The Windows folder picker is drawn by the system and follows the Windows language, not the application setting.
 

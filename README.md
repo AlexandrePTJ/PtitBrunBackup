@@ -1,0 +1,71 @@
+# PtitBrunBackup
+
+A very simple backup application for one situation: copying a few folders of a Windows PC to
+external hard drives, with a single button. The interface is in English and French.
+
+- **One way only**: the files of the PC are never modified.
+- **Several disks**: all connected backup disks are updated one after the other.
+- **Nothing is lost by mistake**: replaced and deleted files are kept for 180 days in dated folders.
+- **No lock-in**: the copies are ordinary files, readable in File Explorer.
+
+User guide: [English](docs/user-guide.en.md) · [Français](docs/user-guide.fr.md)
+
+## Installation
+
+There is no installer: copy `ptitbrun-backup.exe` to the PC (Windows 10 or 11, 64 bits) and create a
+shortcut. The executable is not signed, so Windows SmartScreen may show a warning at the first
+launch: choose *More info*, then *Run anyway*.
+
+Format the backup disks as NTFS or exFAT. FAT32 does not accept files over 4 GB.
+
+## Where things are stored
+
+| Location | Content |
+|---|---|
+| `%APPDATA%\PtitBrunBackup\config.toml` | Settings. `retention_days` can only be changed here. |
+| `%APPDATA%\PtitBrunBackup\state.toml` | Date of the last backup of each disk |
+| `<disk>\PtitBrunBackup\<folder>` | Up-to-date copy of each folder |
+| `<disk>\PtitBrunBackup\_Archive\<date>` | Replaced and deleted files |
+
+The backup is not encrypted: anyone who finds a disk can read it. BitLocker can be used
+independently.
+
+## Development
+
+The toolchain is defined in `rust-toolchain.toml`. The application only targets Windows, but
+everything except disk detection can be developed and tested on Linux:
+
+```sh
+cargo test
+
+# Simulated PC: subfolders of `disks` are connected disks, subfolders of `pc` can be backed up.
+mkdir -p dev/disks/ONE dev/disks/TWO dev/pc/Documents
+PTITBRUN_DEV_DIR=dev cargo run
+
+# Draw every screen in both languages
+mkdir -p dev/snapshots && cargo run --example snapshots -- dev/snapshots
+```
+
+GitHub Actions runs the tests on Linux and Windows and builds the executable. To build it from
+Linux instead, with `mingw-w64` installed:
+
+```sh
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+Texts are written in English in `ui/*.slint` with `@tr(...)`, and translated in
+`translations/fr/LC_MESSAGES/ptitbrun-backup.po`. `cargo test` fails if a translation is missing.
+
+The specifications and the design are in [openspec](openspec/).
+
+## License
+
+The code of this project is under the [MIT license](LICENSE).
+
+The interface uses [Slint](https://slint.dev), under its
+[Royalty-free license 2.0](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md).
+It allows distributing desktop applications, whatever the license of their own code, provided that
+Slint is credited. The badge below does it, since this page is public and is where the application
+is downloaded from: keep it.
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)

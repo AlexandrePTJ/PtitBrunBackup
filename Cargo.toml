@@ -1,0 +1,45 @@
+[package]
+name = "ptitbrun-backup"
+version = "0.1.0"
+edition = "2024"
+description = "Very simple one-way backup of a Windows PC to external disks"
+license = "MIT"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+slint = { version = "1.19", default-features = false, features = [
+    "accessibility",
+    "backend-winit",
+    "compat-1-2",
+    "raw-window-handle-06",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "std",
+] }
+toml = "1"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+tempfile = "3"
+
+[profile.release]
+lto = true
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false }
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_UI_WindowsAndMessaging",
+] }
