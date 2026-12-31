@@ -1,8 +1,9 @@
-//! Simulated disks, for development on Linux and for tests.
+//! Simulated PC, for development on Linux and for tests.
 
 use std::fs;
 use std::path::PathBuf;
 
+use super::simulated::volume;
 use super::{Platform, Volume};
 
 /// Each subfolder of a folder is a connected disk. Creating, renaming or deleting a subfolder
@@ -26,9 +27,7 @@ impl Platform for FakePlatform {
             .zip('E'..='Z')
             .map(|(root, letter)| {
                 let name = root.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                let id = fs::read_to_string(root.join(".volume-id"))
-                    .map_or_else(|_| name.clone(), |id| id.trim().to_owned());
-                Volume { id, name, letter: format!("{letter}:"), root, free_bytes: 410 << 30 }
+                volume(&root, letter, &name, 410 << 30)
             })
             .collect()
     }

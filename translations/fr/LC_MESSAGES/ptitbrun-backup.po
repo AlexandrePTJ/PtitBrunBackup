@@ -396,6 +396,9 @@ msgstr "Le dossier {0} n’a pas été ajouté : il contient {1}, qui est déj�
 msgid "The {} folder was not added: it is on a backup disk."
 msgstr "Le dossier {} n’a pas été ajouté : il se trouve sur un disque de sauvegarde."
 
+msgid "Simulation: {1} cannot be backed up to {0}, which is inside it."
+msgstr "Simulation : {1} ne peut pas être sauvegardé sur {0}, qui se trouve à l’intérieur."
+
 msgid "The {} folder cannot be used."
 msgstr "Le dossier {} ne peut pas être utilisé."
 

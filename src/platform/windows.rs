@@ -1,7 +1,7 @@
 //! Windows implementation. Nothing here requires administrator rights.
 
 use std::ffi::c_void;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
@@ -78,20 +78,27 @@ fn external_volume(letter: char) -> Option<Volume> {
 
     let mut label = [0u16; 261];
     let mut serial = 0;
-    let mut free_bytes = 0;
     // SAFETY: all buffers are valid during the calls.
     unsafe {
         GetVolumeInformationW(&wide_root, Some(&mut label), Some(&mut serial), None, None, None)
             .ok()?;
-        GetDiskFreeSpaceExW(&wide_root, Some(&mut free_bytes), None, None).ok()?;
     }
     Some(Volume {
         id: format!("{:04X}-{:04X}", serial >> 16, serial & 0xFFFF),
         name: until_nul(&label),
         letter: format!("{letter}:"),
+        free_bytes: free_bytes(Path::new(&root))?,
         root: PathBuf::from(root),
-        free_bytes,
     })
+}
+
+/// Space available on the disk that holds a folder.
+pub fn free_bytes(folder: &Path) -> Option<u64> {
+    let mut free_bytes = 0;
+    // SAFETY: the path and the result are valid during the call.
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(folder), Some(&mut free_bytes), None, None) }
+        .ok()?;
+    Some(free_bytes)
 }
 
 /// USB hard drives are often presented as fixed disks, only the bus tells them apart.

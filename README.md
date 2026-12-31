@@ -30,6 +30,25 @@ Format the backup disks as NTFS or exFAT. FAT32 does not accept files over 4 GB.
 The backup is not encrypted: anyone who finds a disk can read it. BitLocker can be used
 independently.
 
+## Trying it without a disk
+
+Folders can stand for external disks, on Windows too:
+
+```bat
+mkdir C:\Test\HOME
+mkdir C:\Test\OFFICE
+.\ptitbrun-backup.exe --simulate-disk C:\Test\HOME --simulate-disk C:\Test\OFFICE
+```
+
+- The title bar shows *(simulation)*, and real external disks are ignored.
+- The settings are separate, in `%APPDATA%\PtitBrunBackup-simulation`. The first time, choose the
+  folders to back up and add the simulated disks, as with real ones.
+- Renaming or moving a folder unplugs the disk, giving it back its name plugs it in again. Do it
+  during a backup to simulate a disconnection.
+- Two simulated disks whose `.volume-id` files have the same content cannot be told apart, like a
+  disk and its clone.
+- Files are really copied, and the free space is the one of the disk that holds the folder.
+
 ## Development
 
 The toolchain is defined in `rust-toolchain.toml`. The application only targets Windows, but

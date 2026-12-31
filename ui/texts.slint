@@ -275,6 +275,10 @@ export global Texts {
     pure public function disk-has-folder(disk: string, folder: string) -> string {
         @tr("{0} was not added: it contains {1}, which must be backed up. Choose another disk.", disk, folder)
     }
+    // Only possible in a simulation, where disks are folders.
+    pure public function disk-in-folder(disk: string, folder: string) -> string {
+        @tr("Simulation: {1} cannot be backed up to {0}, which is inside it.", disk, folder)
+    }
     pure public function save-failed() -> string { @tr("The settings could not be saved.") }
     pure public function replacing-damaged() -> string {
         @tr("The previous settings cannot be read. Saving will replace them.")

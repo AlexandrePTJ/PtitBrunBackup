@@ -6,38 +6,67 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ptitbrun_backup::engine::CONFIG_FILE;
+use ptitbrun_backup::platform::simulated::{SimulatedPlatform, disks_from_arguments};
 use ptitbrun_backup::platform::{InstanceLock, Platform};
 use ptitbrun_backup::ui::{App, FolderPicker, Paths};
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let result = run();
+    // Nobody would see the error output, since there is no console.
     #[cfg(windows)]
-    {
-        use ptitbrun_backup::platform::windows::{WindowsPlatform, activate_window};
-        let app_data = std::env::var_os("APPDATA").ok_or("APPDATA is not defined")?;
-        let data_dir = Path::new(&app_data).join("PtitBrunBackup");
+    if let Err(error) = &result {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("PtitBrunBackup")
+            .set_description(error.to_string())
+            .show();
+    }
+    result
+}
+
+#[cfg(windows)]
+fn run() -> Result<(), Box<dyn Error>> {
+    use ptitbrun_backup::platform::windows::{WindowsPlatform, activate_window};
+    let disks = disks_from_arguments(std::env::args_os().skip(1))?;
+    let app_data = std::env::var_os("APPDATA").ok_or("APPDATA is not defined")?;
+    let app_data = Path::new(&app_data);
+    if disks.is_empty() {
         let activate = || activate_window("PtitBrunBackup");
-        start(&data_dir, Arc::new(WindowsPlatform), Box::new(pick_folder), activate)
+        let data_dir = app_data.join("PtitBrunBackup");
+        return start(&data_dir, Arc::new(WindowsPlatform), Box::new(pick_folder), false, activate);
     }
-    #[cfg(not(windows))]
-    {
-        use ptitbrun_backup::platform::fake::FakePlatform;
-        let dir = std::env::var_os("PTITBRUN_DEV_DIR").ok_or(
-            "Only Windows is supported. For development, see PTITBRUN_DEV_DIR in README.md",
-        )?;
-        let dir = std::path::absolute(dir)?;
-        let platform =
-            FakePlatform { disks_dir: dir.join("disks"), language: std::env::var("LANG").ok() };
-        let picker = dev_picker(dir.join("pc"));
-        start(&dir.join("settings"), Arc::new(platform), picker, || {
-            eprintln!("Already running");
-        })
-    }
+    let platform = SimulatedPlatform { disks, language: WindowsPlatform.display_language() };
+    let activate = || activate_window("PtitBrunBackup (simulation)");
+    // The real settings must neither be used nor changed.
+    let data_dir = app_data.join("PtitBrunBackup-simulation");
+    start(&data_dir, Arc::new(platform), Box::new(pick_folder), true, activate)
+}
+
+#[cfg(not(windows))]
+fn run() -> Result<(), Box<dyn Error>> {
+    use ptitbrun_backup::platform::fake::FakePlatform;
+    let disks = disks_from_arguments(std::env::args_os().skip(1))?;
+    let dir = std::env::var_os("PTITBRUN_DEV_DIR")
+        .ok_or("Only Windows is supported. For development, see PTITBRUN_DEV_DIR in README.md")?;
+    let dir = std::path::absolute(dir)?;
+    let language = std::env::var("LANG").ok();
+    let simulation = !disks.is_empty();
+    let platform: Arc<dyn Platform> = if simulation {
+        Arc::new(SimulatedPlatform { disks, language })
+    } else {
+        Arc::new(FakePlatform { disks_dir: dir.join("disks"), language })
+    };
+    let settings = dir.join(if simulation { "settings-simulation" } else { "settings" });
+    start(&settings, platform, dev_picker(dir.join("pc")), simulation, || {
+        eprintln!("Already running");
+    })
 }
 
 fn start(
     data_dir: &Path,
     platform: Arc<dyn Platform>,
     picker: FolderPicker,
+    simulation: bool,
     activate_running_instance: impl FnOnce(),
 ) -> Result<(), Box<dyn Error>> {
     let Some(_lock) = InstanceLock::acquire(&data_dir.join("instance.lock"))? else {
@@ -45,7 +74,9 @@ fn start(
         return Ok(());
     };
     let paths = Paths { config: data_dir.join(CONFIG_FILE), state: data_dir.join("state.toml") };
-    App::new(platform, paths, picker)?.run()?;
+    let app = App::new(platform, paths, picker)?;
+    app.main.set_simulation(simulation);
+    app.run()?;
     Ok(())
 }
 

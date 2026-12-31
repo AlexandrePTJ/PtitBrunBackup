@@ -35,6 +35,7 @@
 - [x] 5.3 Read the Windows display language and map it to a supported language; verify with tests for `fr-FR`, `fr-CA`, `en-US` and `de-DE`
 - [ ] 5.4 Support paths longer than 260 characters; verify on Windows by backing up and archiving such a file
 - [ ] 5.5 Enforce a single instance; verify on Windows with a second launch
+- [ ] 5.6 Add `--simulate-disk <folder>` to use folders as external disks; verify with tests, then on Windows that a backup runs without any disk and that the real settings are unchanged
 
 ## 6. Interface
 

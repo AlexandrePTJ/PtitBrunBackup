@@ -511,6 +511,8 @@ component SettingsPage {
 export component MainWindow inherits Window {
     in property <Page> page;
     in property <bool> can-open-settings;
+    // Folders stand for the disks.
+    in property <bool> simulation;
     // Question asked before stopping, over the page.
     in property <bool> stop-asked;
     in property <string> stop-sentence;
@@ -562,7 +564,8 @@ export component MainWindow inherits Window {
     callback cancel;
     callback request-close;
 
-    title: "PtitBrunBackup";
+    // The Windows code looks for these titles: they must not be translated.
+    title: root.simulation ? "PtitBrunBackup (simulation)" : "PtitBrunBackup";
     no-frame: true;
     resize-border-width: 6px;
     background: root.page == Page.question ? Theme.surface : Theme.background;
@@ -576,6 +579,7 @@ export component MainWindow inherits Window {
         x: 0;
         y: 0;
         width: root.width;
+        title: root.title;
         show-settings: root.can-open-settings;
         settings => { root.run(Command.open-settings); }
         minimize => { root.minimized = true; }

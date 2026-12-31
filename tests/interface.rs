@@ -582,6 +582,34 @@ fn rejections_are_explained() {
     assert_eq!(f.app.main.get_disks().row_count(), 2);
 }
 
+/// Only possible with simulated disks: the backup would copy itself.
+#[test]
+fn a_disk_inside_a_folder_to_back_up_is_refused() {
+    let f = Fixture::configured(&["ONE", "OTHER"]);
+    f.wait_title(ONE);
+    f.click("Settings");
+    f.pick_folder("disks");
+    let notice = f.app.main.get_folder_notice();
+    assert_eq!(notice, "Simulation: disks cannot be backed up to ONE, which is inside it.");
+    assert_eq!(f.app.main.get_folders().row_count(), 1);
+
+    f.click("Remove ONE\u{a0}(E:)");
+    f.pick_folder("disks");
+    assert_eq!(f.app.main.get_folders().row_count(), 2);
+    f.click("Add OTHER\u{a0}(F:)");
+    let notice = f.app.main.get_disk_notice();
+    assert_eq!(notice, "Simulation: disks cannot be backed up to OTHER, which is inside it.");
+    assert_eq!(f.app.main.get_disks().row_count(), 1);
+}
+
+#[test]
+fn simulation_is_shown_in_the_title() {
+    let f = Fixture::configured(&[]);
+    assert!(shows(&f.app.main, "PtitBrunBackup"));
+    f.app.main.set_simulation(true);
+    assert!(shows(&f.app.main, "PtitBrunBackup (simulation)"));
+}
+
 #[test]
 fn language_follows_the_pc_by_default() {
     let f = Fixture::new("fr-CA", |_| {});

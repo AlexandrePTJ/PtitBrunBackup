@@ -53,3 +53,26 @@ Only external disks SHALL be offered as backup disks; the internal disks of the 
 #### Scenario: Internal disk
 - **WHEN** the PC has a second internal disk
 - **THEN** that disk is not offered
+
+### Requirement: Simulated disks
+The application SHALL accept folders given on the command line as simulated external disks, so that it can be tried without any disk. A simulated disk SHALL be connected as long as its folder exists. A simulation MUST NOT use real external disks nor the real settings, and SHALL be visible in the title bar.
+
+#### Scenario: Backup without any disk
+- **WHEN** the application is started with a folder as simulated disk, and that disk is authorized in the settings
+- **THEN** the backup is written to that folder, as it would be to a disk
+
+#### Scenario: Simulated disconnection
+- **WHEN** the folder is renamed
+- **THEN** the disk is shown as disconnected within 5 seconds, and connected again once the folder has its name back
+
+#### Scenario: Real settings and disks preserved
+- **WHEN** a simulation is running and a real authorized disk is connected
+- **THEN** that disk is not offered, and the real settings are neither read nor changed
+
+#### Scenario: Simulated disk inside a folder to back up
+- **WHEN** the user chooses a folder to back up that contains a simulated backup disk
+- **THEN** it is refused with an explanation, since the backup would copy itself
+
+#### Scenario: Wrong argument
+- **WHEN** the application is started with an unknown argument or without the folder
+- **THEN** it reports the error and does not start

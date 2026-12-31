@@ -125,6 +125,7 @@ component TitleBarButton inherits Clickable {
 }
 
 export component TitleBar inherits WindowMoveArea {
+    in property <string> title;
     in property <bool> show-settings: true;
     callback settings;
     callback minimize;
@@ -138,7 +139,7 @@ export component TitleBar inherits WindowMoveArea {
     HorizontalLayout {
         padding-left: Theme.margin;
         Text {
-            text: "PtitBrunBackup";
+            text: root.title;
             font-family: Theme.font;
             font-size: 14px;
             font-weight: 600;

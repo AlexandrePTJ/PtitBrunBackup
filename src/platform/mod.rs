@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::engine::config::{Disk, LanguageChoice};
 
 pub mod fake;
+pub mod simulated;
 #[cfg(windows)]
 pub mod windows;
 

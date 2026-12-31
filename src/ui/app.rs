@@ -68,7 +68,16 @@ struct Draft {
 
 enum Notice {
     Folder(PathBuf, FolderRejection),
-    DiskHasFolder { disk: Volume, folder: PathBuf },
+    DiskHasFolder {
+        disk: Volume,
+        folder: PathBuf,
+    },
+    /// Simulated disk inside a folder to back up: the backup would copy itself.
+    DiskInFolder {
+        disk: Volume,
+        folder: PathBuf,
+        adding_disk: bool,
+    },
     SaveFailed,
 }
 
@@ -380,9 +389,13 @@ impl App {
             if let Some(folder) = picked {
                 let is_authorized =
                     |v: &&Volume| draft.config.disks.iter().any(|d| d.volume_id == v.id);
-                let roots: Vec<PathBuf> =
-                    volumes.iter().filter(is_authorized).map(|v| v.root.clone()).collect();
-                if let Err(rejection) = draft.config.add_folder(&folder, &roots) {
+                let authorized: Vec<&Volume> = volumes.iter().filter(is_authorized).collect();
+                let roots: Vec<PathBuf> = authorized.iter().map(|v| v.root.clone()).collect();
+                let inside = |v: &&&Volume| v.root != folder && is_within(&v.root, &folder);
+                if let Some(disk) = authorized.iter().find(inside) {
+                    let disk = (*disk).clone();
+                    draft.notice = Some(Notice::DiskInFolder { disk, folder, adding_disk: false });
+                } else if let Err(rejection) = draft.config.add_folder(&folder, &roots) {
                     draft.notice = Some(Notice::Folder(folder, rejection));
                 }
             }
@@ -414,7 +427,16 @@ impl App {
         draft.notice = None;
         let others = unauthorized(&draft.config.disks, &data.volumes);
         let Some(volume) = others.get(index) else { return };
-        match draft.config.folders.iter().find(|f| is_within(&f.source, &volume.root)) {
+        let mut folders = draft.config.folders.iter();
+        if let Some(folder) = folders.clone().find(|f| is_within(&volume.root, &f.source)) {
+            draft.notice = Some(Notice::DiskInFolder {
+                disk: (*volume).clone(),
+                folder: folder.source.clone(),
+                adding_disk: true,
+            });
+            return;
+        }
+        match folders.find(|f| is_within(&f.source, &volume.root)) {
             Some(folder) => {
                 draft.notice = Some(Notice::DiskHasFolder {
                     disk: (*volume).clone(),
@@ -586,6 +608,11 @@ impl App {
                     texts::volume_label(texts, disk),
                     texts::folder_name(folder),
                 );
+            }
+            Some(Notice::DiskInFolder { disk, folder, adding_disk }) => {
+                let text = texts
+                    .invoke_disk_in_folder(disk.name.as_str().into(), texts::folder_name(folder));
+                *(if *adding_disk { &mut disk_notice } else { &mut folder_notice }) = text;
             }
             Some(Notice::SaveFailed) => notice = texts.invoke_save_failed(),
             None if data.config.is_err() => notice = texts.invoke_replacing_damaged(),

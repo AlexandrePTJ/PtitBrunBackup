@@ -47,6 +47,7 @@ Rejected: rsync (requires Cygwin/MSYS2 or WSL, mainly useful over a network) and
 ui (Slint) <--channel--> engine (pure Rust)
     |
     +------> platform (trait) --> Windows implementation
+                              --> simulated disks (trials, on Windows too)
                               --> fake implementation (dev and tests)
 ```
 The engine receives paths, a clock and a cancellation signal. It runs in a dedicated thread and emits events: analysis, progress, confirmation required, end. It never produces display text: errors and results are typed values that the interface translates.
