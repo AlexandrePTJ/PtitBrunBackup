@@ -1,0 +1,265 @@
+import { Theme } from "theme.slint";
+
+// Outline shown around an element reached with the keyboard.
+component FocusRing inherits Rectangle {
+    in property <length> radius;
+    border-radius: root.radius + 6px;
+    border-width: 3px;
+    border-color: Theme.focus;
+}
+
+// Mouse, keyboard and screen reader behavior shared by everything that can be clicked.
+component Clickable {
+    in property <string> label;
+    in property <length> radius;
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    property <bool> ring;
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: scope;
+
+    scope := FocusScope {
+        focus-gained(reason) => { root.ring = reason != FocusReason.pointer-click; }
+        focus-lost => { root.ring = false; }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+    @children
+    if root.ring: FocusRing {
+        x: -6px;
+        y: -6px;
+        width: root.width + 12px;
+        height: root.height + 12px;
+        radius: root.radius;
+    }
+}
+
+export component BigButton inherits Clickable {
+    in property <string> text;
+    in property <bool> secondary;
+    in property <length> font-size: 30px;
+    label: root.text;
+    radius: 20px;
+    min-height: 88px;
+    Rectangle {
+        border-radius: 20px;
+        border-width: root.secondary ? 3px : 0px;
+        border-color: Theme.text;
+        background: root.secondary ? (root.hovered ? Theme.surface : transparent)
+            : root.pressed ? Theme.primary-pressed
+            : root.hovered ? Theme.primary-hover : Theme.primary;
+        Text {
+            text: root.text;
+            font-family: Theme.font;
+            font-size: root.font-size;
+            font-weight: 800;
+            color: root.secondary ? Theme.text : Theme.primary-text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component SmallButton inherits Clickable {
+    in property <string> text;
+    label: root.text;
+    radius: 14px;
+    height: 48px;
+    preferred-width: caption.preferred-width + 48px;
+    horizontal-stretch: 0;
+    Rectangle {
+        border-radius: 14px;
+        border-width: 2px;
+        border-color: Theme.text;
+        background: root.hovered ? Theme.background : Theme.surface;
+        caption := Text {
+            text: root.text;
+            font-family: Theme.font;
+            font-size: 16px;
+            font-weight: 700;
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component TitleBarButton inherits Clickable {
+    in property <string> icon;
+    radius: 8px;
+    width: 44px;
+    height: 44px;
+    Rectangle {
+        background: root.hovered ? Theme.text.with-alpha(12%) : transparent;
+        Path {
+            width: 10px;
+            height: 10px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            commands: root.icon;
+            stroke: Theme.text;
+            stroke-width: 1px;
+        }
+    }
+}
+
+export component TitleBar inherits WindowMoveArea {
+    in property <bool> show-settings: true;
+    in property <string> settings-label;
+    callback settings;
+    callback minimize;
+    callback toggle-maximize;
+    callback close;
+    height: Theme.title-bar-height;
+
+    TouchArea {
+        double-clicked => { root.toggle-maximize(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.margin;
+        Text {
+            text: "PtitBrunBackup";
+            font-family: Theme.font;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.show-settings: Clickable {
+            label: root.settings-label;
+            radius: 8px;
+            width: link.preferred-width + 28px;
+            clicked => { root.settings(); }
+            link := Text {
+                text: root.settings-label;
+                font-family: Theme.font;
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                y: parent.height / 2 + 9px;
+                width: link.preferred-width;
+                height: 1px;
+                background: Theme.text;
+            }
+        }
+        TitleBarButton {
+            label: @tr("Minimize");
+            icon: "M 0 5 L 10 5";
+            clicked => { root.minimize(); }
+        }
+        TitleBarButton {
+            label: @tr("Maximize");
+            icon: "M 0.5 0.5 L 9.5 0.5 L 9.5 9.5 L 0.5 9.5 Z";
+            clicked => { root.toggle-maximize(); }
+        }
+        TitleBarButton {
+            label: @tr("Close");
+            icon: "M 0 0 L 10 10 M 10 0 L 0 10";
+            clicked => { root.close(); }
+        }
+    }
+}
+
+// Dashed frame: something is expected from the user on the disk, there is nothing to click.
+export component WaitingFrame {
+    in property <string> text;
+    min-height: 88px;
+    property <float> w: root.width / 1px - 1.5;
+    property <float> h: root.height / 1px - 1.5;
+    Path {
+        width: 100%;
+        height: 100%;
+        stroke: Theme.secondary-text;
+        stroke-width: 3px;
+        stroke-dash-array: [9px, 6px];
+        MoveTo { x: 20; y: 1.5; }
+        LineTo { x: root.w - 18.5; y: 1.5; }
+        ArcTo { x: root.w; y: 20; radius-x: 18.5; radius-y: 18.5; sweep: true; }
+        LineTo { x: root.w; y: root.h - 18.5; }
+        ArcTo { x: root.w - 18.5; y: root.h; radius-x: 18.5; radius-y: 18.5; sweep: true; }
+        LineTo { x: 20; y: root.h; }
+        ArcTo { x: 1.5; y: root.h - 18.5; radius-x: 18.5; radius-y: 18.5; sweep: true; }
+        LineTo { x: 1.5; y: 20; }
+        ArcTo { x: 20; y: 1.5; radius-x: 18.5; radius-y: 18.5; sweep: true; }
+    }
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 16px;
+        padding-right: 16px;
+        alignment: center;
+        Text {
+            text: root.text;
+            font-family: Theme.font;
+            font-size: 17px;
+            font-weight: 700;
+            color: Theme.text;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component ProgressBar inherits Rectangle {
+    // From 0 to 1.
+    in property <float> value;
+    in property <string> text;
+    in property <string> action;
+    in property <string> label;
+    callback stop;
+    height: 88px;
+    border-radius: 20px;
+    background: Theme.surface;
+    Rectangle {
+        border-radius: 20px;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.value, 0, 1);
+            background: Theme.progress;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 20px;
+        Text {
+            accessible-role: progress-indicator;
+            accessible-label: root.label;
+            accessible-value: floor(root.value * 100);
+            accessible-value-minimum: 0;
+            accessible-value-maximum: 100;
+            text: root.text;
+            font-family: Theme.font;
+            font-size: 40px;
+            font-weight: 800;
+            color: Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            SmallButton {
+                text: root.action;
+                clicked => { root.stop(); }
+            }
+        }
+    }
+}

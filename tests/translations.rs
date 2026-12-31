@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::PathBuf;
 
 /// `(singular, plural)`; the plural is empty for simple texts.
 type Key = (String, String);
@@ -21,10 +22,15 @@ fn literal(text: &str) -> Option<(String, &str)> {
     None
 }
 
+fn interface_files() -> Vec<PathBuf> {
+    let files = fs::read_dir("ui").unwrap().map(|item| item.unwrap().path());
+    files.filter(|path| path.extension().is_some_and(|e| e == "slint")).collect()
+}
+
 fn source_texts() -> Vec<Key> {
     let mut keys = Vec::new();
-    for item in fs::read_dir("ui").unwrap() {
-        let text = fs::read_to_string(item.unwrap().path()).unwrap();
+    for path in interface_files() {
+        let text = fs::read_to_string(path).unwrap();
         for call in text.split("@tr(").skip(1) {
             let (singular, rest) = literal(call).expect("@tr must start with a literal");
             assert!(!rest.trim_start().starts_with("=>"), "contexts are not supported here");
@@ -115,8 +121,7 @@ fn removing_any_entry_is_detected() {
 /// Texts written directly in the interface would escape translation.
 #[test]
 fn no_untranslated_literal() {
-    for item in fs::read_dir("ui").unwrap() {
-        let path = item.unwrap().path();
+    for path in interface_files() {
         for line in fs::read_to_string(&path).unwrap().lines() {
             let line = line.trim();
             let is_text = ["text:", "title:", "action:", "detail:", "accessible-label:"]
@@ -124,7 +129,7 @@ fn no_untranslated_literal() {
                 .any(|property| line.starts_with(property));
             let has_literal = line.replace("@tr(\"", "").contains(": \"");
             assert!(
-                !(is_text && has_literal) || line == "title: \"PtitBrunBackup\";",
+                !(is_text && has_literal) || line.ends_with(": \"PtitBrunBackup\";"),
                 "{path:?}: {line}"
             );
         }

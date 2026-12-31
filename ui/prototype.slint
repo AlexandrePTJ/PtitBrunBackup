@@ -1,0 +1,96 @@
+import { ProgressBar, TitleBar, WaitingFrame } from "controls.slint";
+import { CopyingScene, Scene } from "scenes.slint";
+import { Theme } from "theme.slint";
+
+// Temporary window to check the design on Windows. "Settings" switches between light and dark,
+// "Stop" shows the waiting screen for a few seconds.
+export component PrototypeWindow inherits Window {
+    in-out property <float> progress: 0.31;
+    in-out property <bool> waiting;
+    in property <bool> running: true;
+    callback close-requested;
+
+    title: "PtitBrunBackup";
+    no-frame: true;
+    resize-border-width: 6px;
+    background: Theme.background;
+    default-font-family: Theme.font;
+    preferred-width: 560px;
+    preferred-height: 520px;
+    min-width: 440px;
+    min-height: 440px;
+
+    Timer {
+        interval: Theme.reduced-motion ? 2s : 100ms;
+        running: root.running && !root.waiting;
+        triggered => {
+            root.progress += Theme.reduced-motion ? 0.05 : 0.0025;
+            if root.progress > 1 { root.progress = 0; }
+        }
+    }
+    Timer {
+        interval: 5s;
+        running: root.running && root.waiting;
+        triggered => { root.waiting = false; }
+    }
+
+    VerticalLayout {
+        // An explicit position keeps the window size independent from its contents.
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        TitleBar {
+            settings-label: @tr("Settings");
+            settings => { Theme.toggle-dark(); }
+            minimize => { root.minimized = true; }
+            toggle-maximize => { root.maximized = !root.maximized; }
+            close => { root.close-requested(); }
+        }
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(root.width, Theme.max-content-width + 2 * Theme.margin);
+                padding: Theme.margin;
+                padding-top: 8px;
+                spacing: 2px;
+                Text {
+                    text: root.waiting ? @tr("Connect a disk") : @tr("Backing up to {}…", "MAISON");
+                    font-size: root.width < 500px ? 24px : 28px;
+                    font-weight: 800;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.waiting ? @tr("It will be recognized automatically.")
+                        : @tr("You can walk away. Leave the disk connected.");
+                    font-size: 17px;
+                    font-weight: 600;
+                    color: Theme.secondary-text;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                VerticalLayout {
+                    padding-top: 10px;
+                    padding-bottom: 12px;
+                    vertical-stretch: 1;
+                    if !root.waiting: CopyingScene { }
+                    if root.waiting: Scene {
+                        picture: @image-url("images/nothing.svg");
+                    }
+                }
+                if !root.waiting: ProgressBar {
+                    value: root.progress;
+                    text: @tr("{}%", floor(root.progress * 100));
+                    label: @tr("Progress");
+                    action: @tr("Stop");
+                    stop => { root.waiting = true; }
+                }
+                if root.waiting: WaitingFrame {
+                    text: @tr("Latest backups:\nMAISON 6 days ago, BUREAU 3 weeks ago");
+                }
+            }
+        }
+    }
+}

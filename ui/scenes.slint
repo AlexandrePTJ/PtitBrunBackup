@@ -1,0 +1,53 @@
+import { Theme } from "theme.slint";
+
+// Illustrations are decorative: screen readers ignore them.
+export component Scene {
+    in property <image> picture;
+    out property <length> unit: min(root.width / 512, min(root.height, 320px) / 240);
+    vertical-stretch: 1;
+    Image {
+        source: root.picture;
+        width: 512 * root.unit;
+        height: 240 * root.unit;
+        y: parent.height - self.height;
+    }
+}
+
+// The box being filled: a sheet falls into it every two seconds.
+export component CopyingScene {
+    in property <bool> moving: !Theme.reduced-motion;
+    property <length> unit: min(root.width / 512, min(root.height, 320px) / 240);
+    // From 0 to 1 every two seconds.
+    property <float> phase: root.moving ? mod(animation-tick(), 2s) / 2s : 1;
+    // The fall takes the first half, and accelerates.
+    property <float> fall: min(root.phase * 2, 1);
+    vertical-stretch: 1;
+    drawing := Rectangle {
+        width: 512 * root.unit;
+        height: 240 * root.unit;
+        y: parent.height - self.height;
+        Image {
+            source: @image-url("images/copying-back.svg");
+            width: 100%;
+            height: 100%;
+        }
+        if root.moving: Image {
+            source: @image-url("images/sheet.svg");
+            x: (330 - 25) * root.unit;
+            y: (-20 + 170 * root.fall * root.fall) * root.unit;
+            width: 49.4 * root.unit;
+            height: 81.7 * root.unit;
+            opacity: min(root.fall * 5, 1);
+        }
+        Image {
+            source: @image-url("images/copying-sheets.svg");
+            width: 100%;
+            height: 100%;
+        }
+        Image {
+            source: @image-url("images/copying-front.svg");
+            width: 100%;
+            height: 100%;
+        }
+    }
+}

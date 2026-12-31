@@ -255,3 +255,27 @@ msgstr "Poursuivre la sauvegarde"
 
 msgid "Close"
 msgstr "Fermer"
+
+msgid "You can walk away. Leave the disk connected."
+msgstr "Vous pouvez vous éloigner. Laissez le disque branché."
+
+msgid "Stop"
+msgstr "Interrompre"
+
+msgid "Connect a disk"
+msgstr "Branchez un disque"
+
+msgid "It will be recognized automatically."
+msgstr "Il sera reconnu tout seul."
+
+msgid "Minimize"
+msgstr "Réduire"
+
+msgid "Maximize"
+msgstr "Agrandir"
+
+msgid "Latest backups:\nMAISON 6 days ago, BUREAU 3 weeks ago"
+msgstr "Dernières sauvegardes :\nMAISON il y a 6 jours, BUREAU il y a 3 semaines"
+
+msgid "Progress"
+msgstr "Avancement"

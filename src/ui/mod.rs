@@ -11,5 +11,6 @@ mod generated {
 
 pub use app::{App, FolderPicker, Paths};
 pub use generated::{
-    ConfigDisk, ConfigWindow, Dialog, DiskRow, MainWindow, Outcome, ResultRow, Texts,
+    ConfigDisk, ConfigWindow, Dialog, DiskRow, MainWindow, Outcome, PrototypeWindow, ResultRow,
+    Texts, Theme,
 };

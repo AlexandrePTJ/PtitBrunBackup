@@ -1,0 +1,33 @@
+import { Palette } from "std-widgets.slint";
+import "fonts/Nunito-SemiBold.ttf";
+import "fonts/Nunito-Bold.ttf";
+import "fonts/Nunito-ExtraBold.ttf";
+
+// Colors and sizes of the design, see design-ptitbrunbackup/ecrans/X1-Regles.html.
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    // Set from the Windows setting that turns animations off.
+    in-out property <bool> reduced-motion;
+
+    out property <string> font: "Nunito";
+    out property <color> background: dark ? #1E2B31 : #D9E9EF;
+    out property <color> text: dark ? #F8EDE2 : #3A2115;
+    out property <color> secondary-text: dark ? #D3C5B8 : #5A3D2D;
+    out property <color> surface: dark ? #2B3B43 : #FFFFFF;
+    out property <color> progress: dark ? #8A6420 : #F0CF8A;
+    out property <color> success: dark ? #8FD6A8 : #0F6338;
+    out property <color> warning: dark ? #F2B866 : #8A4B00;
+    out property <color> focus: dark ? #8FD0EA : #0A5A7A;
+    out property <color> primary: dark ? #EDC463 : #3A2115;
+    out property <color> primary-hover: dark ? #F3D280 : #55382A;
+    out property <color> primary-pressed: dark ? #D9AE4C : #24130B;
+    out property <color> primary-text: dark ? #2A170D : #FFFFFF;
+
+    out property <length> margin: 24px;
+    out property <length> title-bar-height: 44px;
+    out property <length> max-content-width: 640px;
+
+    public function toggle-dark() {
+        Palette.color-scheme = root.dark ? ColorScheme.light : ColorScheme.dark;
+    }
+}
