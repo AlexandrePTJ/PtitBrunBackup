@@ -18,11 +18,11 @@ By default, the interface SHALL use the display language of Windows if it is sup
 - **THEN** the interface is in English
 
 ### Requirement: Language selection
-The configuration window SHALL offer the choices Automatic, English and Français. The choice SHALL apply immediately, independently of the Save and Cancel actions, and persist between launches.
+The settings SHALL offer the choices Automatic, English and Français. The choice SHALL apply immediately, independently of the Save and Cancel actions, and persist between launches.
 
 #### Scenario: Changing the language
 - **WHEN** the user selects Français
-- **THEN** all open windows of the application switch to French without a restart
+- **THEN** the whole application switches to French without a restart
 - **AND** the application is in French at the next launch
 
 #### Scenario: Unsaved folder changes

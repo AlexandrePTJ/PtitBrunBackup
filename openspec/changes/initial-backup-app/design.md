@@ -22,7 +22,22 @@ New project, developed on Linux and run on Windows 10/11 without administrator r
 
 ### Rust and Slint
 Rust produces a standalone executable and forces I/O errors to be handled. Slint provides a declarative interface, and its software renderer avoids depending on the graphics driver.
-Rejected: egui (looks like a technical tool), Tauri (web stack and WebView2), C#/Avalonia (viable, Rust preferred).
+The choice was reviewed against the final design: dashed frames, SVG illustrations, an embedded font, a custom title bar, dark theme and animation were all reproduced in a prototype (`examples/prototype.rs`), within 1 to 2 pixels of the mockups.
+Rejected: egui (centered, wrapping and resizable layouts are harder, no gain here), Tauri (closest to the HTML mockups but adds a web stack and WebView2; fallback if the prototype fails on Windows), C#/Avalonia (viable, Rust preferred).
+
+### Interface design
+`design-ptitbrunbackup/` is the reference: `DESIGN.md`, then `ecrans/X1-Regles.html` for colors and sizes, `ecrans/X2-Textes.html` for texts, then the screens. The mockups are not code to reuse. Differences decided afterwards:
+
+- Success advises ejecting the disk. File contents are flushed, but the final renames are not, and flushing a whole volume requires administrator rights. "You can unplug the disk" would therefore not be guaranteed.
+- Stopping during the search says that the previous backup is untouched, since nothing has been written.
+- The question asked by "Stop" speaks of stopping, not closing, because the window stays open.
+- "Settings" is hidden during a backup.
+- Several folders with unusual changes give one question each. The engine asks once per disk with the list of folders, so the interface asks in turn and answers no at the first refusal.
+
+The window draws its own title bar, as in the mockups. If it misbehaves on Windows, the system title bar comes back and "Settings" moves just below it.
+
+### From engine to screen
+A pure function turns the disks, the settings, the running backup and its reports into a screen description, tested without a window. The Slint files only draw it. The engine is unchanged: whether a disk was modified before an interruption is deduced from its start event.
 
 ### Built-in copy engine
 Rejected: rsync (requires Cygwin/MSYS2 or WSL, mainly useful over a network) and Robocopy (overall progress hard to extract, text output to parse, no dated archive).
@@ -88,7 +103,7 @@ destination = "Photos"
 
 `removed_folders` reserves names already assigned: a disconnected disk may still hold the copy of a removed folder, which the application cannot check at that moment. `retention_days` can only be changed in the file. TOML is preferred to JSON for readability and unescaped Windows paths.
 
-Changing the language rewrites the last saved configuration with only the `language` field updated, so pending edits in the window are not saved by accident.
+Changing the language rewrites the last saved configuration with only the `language` field updated, so pending edits in the settings are not saved by accident.
 
 ### Translations
 English is the source language in code, and French is provided as a gettext `.po` file embedded in the executable. The prototype confirmed that Slint covers the need by itself: `with_bundled_translations` in the build script, plurals in `@tr`, and `select_bundled_translation` to switch at runtime. Fluent, the planned fallback, is not needed.
@@ -108,12 +123,13 @@ Code, comments, commits and documentation are in English; the user guide exists 
 
 ## Risks / Trade-offs
 
+- [Disk unplugged right after a success] → The message advises ejecting it; an interrupted rename leaves the file in `_Archive` and the next backup copies it again.
 - [OneDrive files available online only] → Reading them triggers a download; a failure is reported as a file not copied. To be checked on the target PC, where Documents may be redirected to OneDrive.
 - [Open Outlook archive or document] → Reported at the end; the guide advises closing applications before backing up.
 - [FAT32 disk: 4 GB file limit, dates shifted by daylight saving] → Recommend NTFS or exFAT; the copy failure is reported.
 - [Large file modified often] → Each version stays in `_Archive` for 180 days; the space check prevents running out of space mid-copy.
 - [Ransomware] → The safeguard warns about a massive change but does not protect a disk left connected; the guide advises disconnecting disks and, ideally, not connecting both at once.
-- [Second disk forgotten] → Age shown per disk and reminder at the end of a backup.
+- [Second disk forgotten] → The age of each disk is shown whenever no disk is connected. The result deliberately does not mention the absent disk.
 - [Unencrypted data] → Anyone can read a lost disk; BitLocker remains possible independently of the application.
 - [Unsigned executable] → SmartScreen may warn at first launch; documented in the README.
 - [Slint license] → Check its terms and attribution requirements before adding the dependency.

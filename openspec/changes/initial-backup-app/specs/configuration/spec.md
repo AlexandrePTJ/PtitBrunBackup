@@ -7,7 +7,7 @@ Lets the user choose the folders to back up and the destination disks once, then
 ## ADDED Requirements
 
 ### Requirement: Managing folders to back up
-The configuration window SHALL allow adding a folder with the Windows folder picker, viewing the list of folders and removing folders from it.
+The settings SHALL allow adding a folder with the Windows folder picker, viewing the list of folders and removing folders from it.
 
 #### Scenario: Adding a folder
 - **WHEN** the user adds a folder and saves
@@ -19,7 +19,7 @@ The configuration window SHALL allow adding a folder with the Windows folder pic
 - **AND** its existing copies on the disks remain intact
 
 #### Scenario: Cancelling
-- **WHEN** the user closes the configuration window without saving
+- **WHEN** the user leaves the settings without saving
 - **THEN** the folders and authorized disks remain unchanged
 
 ### Requirement: Rejecting inconsistent folders
@@ -32,6 +32,13 @@ The configuration SHALL reject, with an explicit message, a folder already cover
 #### Scenario: Folder on a backup disk
 - **WHEN** the user adds a folder located on an authorized disk
 - **THEN** the folder is rejected with an explanation
+
+### Requirement: Settings outside backups
+The settings SHALL be shown in the main window in place of the current state, and MUST NOT be reachable while a backup is running.
+
+#### Scenario: Leaving the settings
+- **WHEN** the user saves or cancels
+- **THEN** the window shows the state that matches the connected disks and the saved settings
 
 ### Requirement: Unique and stable destination name
 Each folder SHALL receive a destination name that is unique, ignoring case, and identical on all disks. This name MUST NOT later be assigned to another folder, even after removal.
@@ -53,7 +60,7 @@ Each folder SHALL receive a destination name that is unique, ignoring case, and 
 - **THEN** the folder gets its previous destination name back
 
 ### Requirement: Authorized disk list
-The configuration window SHALL allow authorizing one or more of the connected external disks, viewing authorized disks even when disconnected, and removing disks from the list.
+The settings SHALL allow authorizing one or more of the connected external disks, viewing authorized disks even when disconnected, and removing disks from the list.
 
 #### Scenario: Adding a second disk
 - **WHEN** one disk is already authorized and the user authorizes another one and saves

@@ -23,7 +23,7 @@ Each authorized disk SHALL be recognized by its volume identifier, not by its dr
 
 #### Scenario: Reformatted disk
 - **WHEN** an authorized disk has been reformatted
-- **THEN** it is no longer recognized and must be authorized again in the configuration
+- **THEN** it is no longer recognized and must be authorized again in the settings
 
 ### Requirement: Duplicate identifiers rejected
 If several connected disks share the identifier of an authorized disk, the application SHALL report it and MUST NOT write to any of them.
@@ -41,7 +41,7 @@ The application SHALL detect the connection and disconnection of each authorized
 
 #### Scenario: Disconnection
 - **WHEN** an authorized disk is disconnected while no backup is running
-- **THEN** it is shown as not connected within 5 seconds
+- **THEN** it is no longer offered for backup within 5 seconds, and the settings show it as not connected
 
 ### Requirement: Selectable disks
 Only external disks SHALL be offered as backup disks; the internal disks of the PC MUST NOT be offered.

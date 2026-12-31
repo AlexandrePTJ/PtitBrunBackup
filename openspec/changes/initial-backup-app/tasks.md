@@ -38,15 +38,20 @@
 
 ## 6. Interface
 
+The first interface was rejected. Tasks 6.3 to 6.12 replace it, following `design-ptitbrunbackup/`.
+
 - [x] 6.1 Set up English and French texts and an automated completeness check run by CI; verify that removing a French entry makes the check fail
-- [x] 6.2 Build the main window and its states (not configured, no disk, one of two disks, two disks, running, finished); verify each state in both languages with the fake platform
-- [x] 6.3 Detect connection and disconnection by polling; verify a state change within 5 seconds
-- [x] 6.4 Connect the engine: overall progress with current disk, confirmations, per-disk report, list of files not copied and reminder for the disconnected disk; verify that the window stays responsive during a large copy
-- [x] 6.5 Translate every engine error and result, with plurals, relative dates and sizes; verify with tests in both languages for 0, 1 and several items
-- [x] 6.6 Ask for confirmation when closing during a backup; verify both continuing and interrupting
-- [x] 6.7 Build the configuration window (folders, authorized disks, save, cancel); verify authorizing two disks connected in turn, that cancelling changes nothing and that rejections are explained
-- [x] 6.8 Add the language choice; verify the immediate switch, persistence, the return to Automatic, cancelling with unsaved folder changes and the unreadable configuration case
-- [ ] 6.9 Write a one-page user guide in English and French (back up, switch disks, recover an old file, disconnect a disk); verify each step by following it in the application
+- [x] 6.2 Detect connection and disconnection by polling; verify a state change within 5 seconds
+- [ ] 6.3 Prototype the copy screen with the title bar, font, illustration, animation, dashed frame and dark theme; verify on Windows that it can be moved, resized, maximized and read at 100% and 150% scaling
+- [ ] 6.4 Compute the screen to show from the disks, settings, backup and reports, without a window; verify with a test for every state of the main-window spec, including the 14-day limit, three disks and an unexpected end
+- [ ] 6.5 Write all texts in English and French from `X2-Textes.html`, with the differences recorded in design.md and the reasons it does not cover; verify with tests in both languages for 0, 1 and several items
+- [ ] 6.6 Build everyday use (G1 to G7) and connect the engine; verify each screen against its mockup and that the window stays responsive during a large copy
+- [ ] 6.7 Build the questions (Q1 to Q3) and "Stop"; verify accepting, refusing, two folders on one disk, stopping during the search and the copy, closing, and a backup that ends while the question is shown
+- [ ] 6.8 Build the problems (H1 to H7) and the list (L1); verify each screen against its mockup, a mixed result and the return of the button after reconnecting the disk
+- [ ] 6.9 Build the settings (R1) in the same window, with the language choice; verify authorizing two disks connected in turn, explained rejections, that cancelling changes nothing, the immediate language switch and the unreadable configuration case
+- [ ] 6.10 Handle sizes, dark theme, reduced animations, keyboard and screen reader (S1 to S5); verify the smallest window with a 32-character disk name in both languages and a full backup with the keyboard only
+- [ ] 6.11 Remove the first interface and the prototype; verify that no unused text, image or component remains and that all tests pass
+- [ ] 6.12 Update the one-page user guides in English and French and the README; verify each step by following it in the application
 
 ## 7. Validation on Windows
 
@@ -54,3 +59,4 @@
 - [ ] 7.2 Test a document open in Word, a disconnection during a copy, then resuming; verify the messages and the state of the disk
 - [ ] 7.3 Test a OneDrive folder containing an online-only file; verify that it is copied or reported
 - [ ] 7.4 Review the application in French on a French Windows; verify that no English text remains and that no text is cut off
+- [ ] 7.5 Turn off animations, switch Windows to dark mode and run Narrator; verify that the window follows both settings and that each new state is announced
