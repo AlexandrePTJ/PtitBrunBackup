@@ -62,7 +62,7 @@ fn number(texts: &Texts, n: usize) -> SharedString {
     let separator = texts.invoke_thousands_separator();
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
             text.push_str(&separator);
         }
         text.push(digit);
