@@ -3,6 +3,7 @@
 use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::engine::config::{Disk, LanguageChoice};
 
@@ -28,6 +29,17 @@ pub trait Platform: Send + Sync {
     fn external_volumes(&self) -> Vec<Volume>;
     /// Language tag of the system interface, such as `fr-FR`.
     fn display_language(&self) -> Option<String>;
+    /// Whether the user asked the system to turn animations off.
+    fn reduced_motion(&self) -> bool {
+        false
+    }
+    /// Prevents the PC from going to sleep by itself, until called with `false`. Both calls must
+    /// come from the same thread.
+    fn keep_awake(&self, _awake: bool) {}
+    /// Time a backup must take at least, to see its progress in a simulation.
+    fn simulated_duration(&self) -> Option<Duration> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

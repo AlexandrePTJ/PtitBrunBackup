@@ -15,8 +15,16 @@ component Clickable {
     in property <bool> enabled: true;
     out property <bool> hovered: touch.has-hover;
     out property <bool> pressed: touch.pressed;
-    property <bool> ring;
+    // The focus goes to this element when it appears, and when it is usable again.
+    in property <bool> takes-focus;
     callback clicked;
+
+    init => {
+        if root.takes-focus && root.enabled { scope.focus(); }
+    }
+    changed enabled => {
+        if root.takes-focus && root.enabled { scope.focus(); }
+    }
 
     accessible-role: button;
     accessible-label: root.label;
@@ -28,11 +36,15 @@ component Clickable {
 
     scope := FocusScope {
         enabled: root.enabled;
-        focus-gained(reason) => { root.ring = reason != FocusReason.pointer-click; }
-        focus-lost => { root.ring = false; }
+        focus-gained(reason) => {
+            if reason == FocusReason.tab-navigation { Theme.keyboard = true; }
+            if reason == FocusReason.pointer-click { Theme.keyboard = false; }
+        }
         key-pressed(event) => {
             if event.text == Key.Return || event.text == Key.Space {
-                root.clicked();
+                Theme.keyboard = true;
+                // A key held down must not also answer what appears next.
+                if !event.repeat { root.clicked(); }
                 return accept;
             }
             reject
@@ -44,12 +56,35 @@ component Clickable {
         }
     }
     @children
-    if root.ring: FocusRing {
+    if scope.has-focus && Theme.keyboard: FocusRing {
         x: -6px;
         y: -6px;
         width: root.width + 12px;
         height: root.height + 12px;
         radius: root.radius;
+    }
+}
+
+// Scrolls a page with the keyboard, whatever button has the focus.
+export component KeyboardScroll inherits FocusScope {
+    in-out property <length> position;
+    in property <length> visible-size;
+    in property <length> total-size;
+    callback escape;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    function move(distance: length) {
+        root.position = clamp(root.position - distance, min(0px, root.visible-size - root.total-size), 0px);
+    }
+    key-pressed(event) => {
+        if event.text == Key.DownArrow { root.move(40px); return accept; }
+        if event.text == Key.UpArrow { root.move(-40px); return accept; }
+        if event.text == Key.PageDown { root.move(root.visible-size * 0.9); return accept; }
+        if event.text == Key.PageUp { root.move(root.visible-size * -0.9); return accept; }
+        if event.text == Key.Home { root.move(-root.total-size); return accept; }
+        if event.text == Key.End { root.move(root.total-size); return accept; }
+        if event.text == Key.Escape { root.escape(); return accept; }
+        reject
     }
 }
 
@@ -248,7 +283,8 @@ export component ProgressBar inherits Rectangle {
         }
         if !root.searching: Rectangle {
             x: 0;
-            width: parent.width * clamp(root.value, 0, 1);
+            // By steps of 5 % when animations are turned off.
+            width: parent.width * clamp(Theme.reduced-motion ? floor(root.value * 20) / 20 : root.value, 0, 1);
             background: Theme.progress;
         }
     }
@@ -273,6 +309,7 @@ export component ProgressBar inherits Rectangle {
             alignment: center;
             SmallButton {
                 text: @tr("Stop");
+                takes-focus: true;
                 enabled: root.enabled;
                 clicked => { root.stop(); }
             }

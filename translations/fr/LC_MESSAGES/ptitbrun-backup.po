@@ -411,6 +411,9 @@ msgstr "Les réglages n’ont pas pu être enregistrés."
 msgid "The previous settings cannot be read. Saving will replace them."
 msgstr "Les réglages précédents sont illisibles. L’enregistrement les remplacera."
 
+msgid "Version {}"
+msgstr "Version {}"
+
 msgid "Settings"
 msgstr "Réglages"
 

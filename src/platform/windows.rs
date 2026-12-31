@@ -17,10 +17,12 @@ use windows::Win32::System::Ioctl::{
     IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR,
     STORAGE_PROPERTY_QUERY, StorageDeviceProperty,
 };
+use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    FindWindowW, IsIconic, SPI_GETCLIENTAREAANIMATION, SW_RESTORE,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 
 use super::{Platform, Volume};
 
@@ -64,6 +66,26 @@ impl Platform for WindowsPlatform {
             .ok()?;
             Some(until_nul(&buffer))
         }
+    }
+
+    fn reduced_motion(&self) -> bool {
+        let mut animations = BOOL::from(true);
+        // SAFETY: this setting is written as a `BOOL`, which outlives the call.
+        let result = unsafe {
+            SystemParametersInfoW(
+                SPI_GETCLIENTAREAANIMATION,
+                0,
+                Some((&raw mut animations).cast::<c_void>()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
+        result.is_ok() && !animations.as_bool()
+    }
+
+    fn keep_awake(&self, awake: bool) {
+        let state = if awake { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS };
+        // SAFETY: plain call. The system cancels the request if the thread or the process ends.
+        unsafe { SetThreadExecutionState(state) };
     }
 }
 
@@ -175,6 +197,15 @@ mod tests {
     fn system_drive_is_not_external() {
         let system = std::env::var("SystemDrive").unwrap();
         assert!(WindowsPlatform.external_volumes().iter().all(|v| v.letter != system));
+    }
+
+    #[test]
+    fn settings_and_sleep_can_be_used() {
+        WindowsPlatform.reduced_motion();
+        WindowsPlatform.keep_awake(true);
+        // SAFETY: plain call, which returns the previous state.
+        let previous = unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        assert_eq!(previous, ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
     }
 
     #[test]

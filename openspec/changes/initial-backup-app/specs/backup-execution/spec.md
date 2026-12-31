@@ -127,3 +127,14 @@ A completed backup SHALL place a copy of the configuration in `PtitBrunBackup\` 
 #### Scenario: Loss of the PC
 - **WHEN** a backup disk is opened on another computer
 - **THEN** the copied configuration shows the original location of each folder
+
+### Requirement: PC kept awake
+The PC SHALL NOT go to sleep by itself during a backup, and SHALL be able to again as soon as the backup ends, whatever its result. The screen MAY turn off.
+
+#### Scenario: Long copy
+- **WHEN** a backup lasts longer than the sleep delay of Windows
+- **THEN** the copy continues to its end
+
+#### Scenario: After the backup
+- **WHEN** the backup ended, was stopped or failed
+- **THEN** the usual sleep delay applies again

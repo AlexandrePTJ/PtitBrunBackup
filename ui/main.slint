@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { BalancedText, BigButton, Label, LinkButton, ProgressBar, RadioCard, SmallButton, Title, TitleBar, WaitingFrame } from "controls.slint";
+import { BalancedText, BigButton, KeyboardScroll, Label, LinkButton, ProgressBar, RadioCard, SmallButton, Title, TitleBar, WaitingFrame } from "controls.slint";
 import { Picture, Scene } from "scenes.slint";
 import { Theme } from "theme.slint";
 import { ActionButton, Card, CardIcon, Command, ListRow, SettingsRow } from "types.slint";
@@ -23,6 +23,7 @@ component CardView inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Image {
+                accessible-role: none;
                 width: root.card.icon == CardIcon.box ? 40px : 26px;
                 height: root.card.icon == CardIcon.box ? 32px : 26px;
                 source: root.card.icon == CardIcon.box ? @image-url("images/box.svg")
@@ -71,77 +72,83 @@ component StatePage {
     property <length> action-height: root.small ? 72px : 88px;
     property <int> columns: root.two-columns && !root.small ? 2 : 1;
 
-    VerticalLayout {
-        BalancedText {
-            text: root.title;
-            font-size: root.small ? 24px : 28px;
-            font-weight: 800;
-            line-height-factor: 0.88;
-        }
-        middle := ScrollView {
-            vertical-stretch: 1;
-            min-height: 0;
-            property <length> text-height: root.sentence == "" ? 0px : sentence.preferred-height + 2px;
-            property <length> cards-height: root.cards.length == 0 ? 0px : cards.preferred-height + 14px;
-            property <length> free: self.height - self.text-height - self.cards-height;
-            content-width: self.width;
-            content-height: max(self.height, self.text-height + self.cards-height + 12px);
-            sentence := BalancedText {
-                y: 2px;
-                width: parent.width;
-                height: self.preferred-height;
-                text: root.sentence;
-                font-size: 17px;
-                color: Theme.secondary-text;
+    KeyboardScroll {
+        position <=> middle.content-y;
+        visible-size: middle.height;
+        total-size: middle.content-height;
+        VerticalLayout {
+            BalancedText {
+                text: root.title;
+                font-size: root.small ? 24px : 28px;
+                font-weight: 800;
+                line-height-factor: 0.88;
             }
-            if middle.free >= 96px + 22px: Scene {
-                y: middle.text-height + 10px;
-                width: parent.width;
-                height: middle.free - (root.cards.length == 0 ? 22px : 10px);
-                picture: root.picture;
-                height-limit: root.picture == Picture.several ? 120px : 320px;
-            }
-            cards := VerticalLayout {
-                y: middle.content-height - self.preferred-height - 14px;
-                width: parent.width;
-                height: self.preferred-height;
-                spacing: 8px;
-                for row in ceil(root.cards.length / root.columns): HorizontalLayout {
+            middle := ScrollView {
+                vertical-stretch: 1;
+                min-height: 0;
+                property <length> text-height: root.sentence == "" ? 0px : sentence.preferred-height + 2px;
+                property <length> cards-height: root.cards.length == 0 ? 0px : cards.preferred-height + 14px;
+                property <length> free: self.height - self.text-height - self.cards-height;
+                content-width: self.width;
+                content-height: max(self.height, self.text-height + self.cards-height + 12px);
+                sentence := BalancedText {
+                    y: 2px;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    text: root.sentence;
+                    font-size: 17px;
+                    color: Theme.secondary-text;
+                }
+                if middle.free >= 96px + 22px: Scene {
+                    y: middle.text-height + 10px;
+                    width: parent.width;
+                    height: middle.free - (root.cards.length == 0 ? 22px : 10px);
+                    picture: root.picture;
+                    height-limit: root.picture == Picture.several ? 120px : 320px;
+                }
+                cards := VerticalLayout {
+                    y: middle.content-height - self.preferred-height - 14px;
+                    width: parent.width;
+                    height: self.preferred-height;
                     spacing: 8px;
-                    for column in root.columns: CardView {
-                        property <int> index: row * root.columns + column;
-                        width: (root.width - (root.columns - 1) * 8px) / root.columns;
-                        visible: self.index < root.cards.length;
-                        card: root.cards[self.index];
+                    for row in ceil(root.cards.length / root.columns): HorizontalLayout {
+                        spacing: 8px;
+                        for column in root.columns: CardView {
+                            property <int> index: row * root.columns + column;
+                            width: (root.width - (root.columns - 1) * 8px) / root.columns;
+                            visible: self.index < root.cards.length;
+                            card: root.cards[self.index];
+                        }
                     }
                 }
             }
-        }
-        if root.buttons.length > 0: HorizontalLayout {
-            height: root.action-height;
-            spacing: 12px;
-            for button in root.buttons: BigButton {
-                width: (root.width - (root.buttons.length - 1) * 12px) / root.buttons.length;
-                text: button.text;
-                secondary: button.secondary;
-                enabled: root.enabled;
-                font-size: root.buttons.length > 1 ? (root.small ? 18px : button.secondary ? 20px : 22px)
-                    : button.text.character-count > 14 || root.small ? 26px : 30px;
-                clicked => { root.run(button.command); }
+            if root.buttons.length > 0: HorizontalLayout {
+                height: root.action-height;
+                spacing: 12px;
+                for button[index] in root.buttons: BigButton {
+                    width: (root.width - (root.buttons.length - 1) * 12px) / root.buttons.length;
+                    text: button.text;
+                    secondary: button.secondary;
+                    takes-focus: index == 0;
+                    enabled: root.enabled;
+                    font-size: root.buttons.length > 1 ? (root.small ? 18px : button.secondary ? 20px : 22px)
+                        : button.text.character-count > 14 || root.small ? 26px : 30px;
+                    clicked => { root.run(button.command); }
+                }
             }
-        }
-        if root.waiting != "": WaitingFrame {
-            min-height: root.action-height;
-            text: root.waiting;
-        }
-        if root.busy: ProgressBar {
-            height: root.action-height;
-            value: root.progress;
-            searching: root.searching;
-            text: root.progress-text;
-            can-stop: root.can-stop;
-            enabled: root.enabled;
-            stop => { root.stop(); }
+            if root.waiting != "": WaitingFrame {
+                min-height: root.action-height;
+                text: root.waiting;
+            }
+            if root.busy: ProgressBar {
+                height: root.action-height;
+                value: root.progress;
+                searching: root.searching;
+                text: root.progress-text;
+                can-stop: root.can-stop;
+                enabled: root.enabled;
+                stop => { root.stop(); }
+            }
         }
     }
 }
@@ -169,68 +176,74 @@ component QuestionPage {
     in property <float> share;
     in property <bool> enabled: true;
     callback answer(bool);
-    VerticalLayout {
-        spacing: 10px;
-        Title {
-            text: root.title;
-            font-size: root.width < 450px ? 24px : 28px;
-            accessible-live-region: assertive;
-        }
-        content := ScrollView {
-            vertical-stretch: 1;
-            min-height: 0;
-            content-width: self.width;
-            content-height: max(self.height, body.preferred-height);
-            body := VerticalLayout {
-                y: 0;
-                width: parent.width;
-                height: self.preferred-height;
-                spacing: 14px;
-                Label {
-                    text: root.sentence;
-                    font-size: 18px;
-                    accessible-live-region: assertive;
-                }
-                if root.share >= 0: Rectangle {
-                    height: 14px;
-                    border-radius: 7px;
-                    background: Theme.background;
-                    clip: true;
-                    Rectangle {
-                        x: 0;
-                        width: parent.width * min(root.share, 1);
-                        background: Theme.warning;
+    KeyboardScroll {
+        position <=> content.content-y;
+        visible-size: content.height;
+        total-size: content.content-height;
+        VerticalLayout {
+            spacing: 10px;
+            Title {
+                text: root.title;
+                font-size: root.width < 450px ? 24px : 28px;
+                accessible-live-region: assertive;
+            }
+            content := ScrollView {
+                vertical-stretch: 1;
+                min-height: 0;
+                content-width: self.width;
+                content-height: max(self.height, body.preferred-height);
+                body := VerticalLayout {
+                    y: 0;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    spacing: 14px;
+                    Label {
+                        text: root.sentence;
+                        font-size: 18px;
+                        accessible-live-region: assertive;
                     }
-                }
-                HorizontalLayout {
-                    spacing: 20px;
-                    Advice {
-                        width: (body.width - 20px) / 2;
-                        title: @tr("This is normal if…");
-                        text: root.normal;
+                    if root.share >= 0: Rectangle {
+                        height: 14px;
+                        border-radius: 7px;
+                        background: Theme.background;
+                        clip: true;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * min(root.share, 1);
+                            background: Theme.warning;
+                        }
                     }
-                    Advice {
-                        width: (body.width - 20px) / 2;
-                        title: @tr("Otherwise, do not back up");
-                        text: @tr("and ask for help. Your previous backup will stay untouched.");
+                    HorizontalLayout {
+                        spacing: 20px;
+                        Advice {
+                            width: (body.width - 20px) / 2;
+                            title: @tr("This is normal if…");
+                            text: root.normal;
+                        }
+                        Advice {
+                            width: (body.width - 20px) / 2;
+                            title: @tr("Otherwise, do not back up");
+                            text: @tr("and ask for help. Your previous backup will stay untouched.");
+                        }
                     }
                 }
             }
-        }
-        BigButton {
-            height: 72px;
-            font-size: 24px;
-            text: @tr("Do not back up");
-            enabled: root.enabled;
-            clicked => { root.answer(false); }
-        }
-        BigButton {
-            height: 52px;
-            font-size: 17px;
-            secondary: true;
-            text: @tr("Continue anyway");
-            enabled: root.enabled;
-            clicked => { root.answer(true); }
+            BigButton {
+                height: 72px;
+                font-size: 24px;
+                text: @tr("Do not back up");
+                takes-focus: true;
+                enabled: root.enabled;
+                clicked => { root.answer(false); }
+            }
+            BigButton {
+                height: 52px;
+                font-size: 17px;
+                secondary: true;
+                text: @tr("Continue anyway");
+                enabled: root.enabled;
+                clicked => { root.answer(true); }
+            }
         }
     }
 }
@@ -242,74 +255,81 @@ component ListPage {
     in property <bool> can-back-up;
     callback back;
     callback back-up;
-    VerticalLayout {
-        Title {
-            text: root.title;
-            font-size: root.width < 450px ? 24px : 28px;
-        }
-        Label {
-            text: root.sentence;
-            font-size: 17px;
-            color: Theme.secondary-text;
-        }
-        Rectangle { height: 12px; }
-        Rectangle {
-            vertical-stretch: 1;
-            min-height: 0;
-            border-radius: 14px;
-            background: Theme.surface;
-            clip: true;
-            ScrollView {
-                content-width: self.width;
-                content-height: max(self.height, body.preferred-height);
-                body := VerticalLayout {
-                    y: 0;
-                    width: parent.width;
-                    height: self.preferred-height;
-                    padding-bottom: 12px;
-                    for row[index] in root.rows: VerticalLayout {
-                        padding-top: row.is-reason && index > 0 ? 12px : 0;
-                        if row.is-reason && index > 0: Rectangle {
-                            height: 1px;
-                            background: Theme.separator;
-                        }
-                        VerticalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            padding-top: row.is-reason ? 14px : 10px;
-                            Label {
-                                min-width: 0;
-                text: row.name;
-                                font-size: row.is-reason ? 17px : 16px;
-                                font-weight: 800;
+    KeyboardScroll {
+        position <=> scroll.content-y;
+        visible-size: scroll.height;
+        total-size: scroll.content-height;
+        escape => { root.back(); }
+        VerticalLayout {
+            Title {
+                text: root.title;
+                font-size: root.width < 450px ? 24px : 28px;
+            }
+            Label {
+                text: root.sentence;
+                font-size: 17px;
+                color: Theme.secondary-text;
+            }
+            Rectangle { height: 12px; }
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 0;
+                border-radius: 14px;
+                background: Theme.surface;
+                clip: true;
+                scroll := ScrollView {
+                    content-width: self.width;
+                    content-height: max(self.height, body.preferred-height);
+                    body := VerticalLayout {
+                        y: 0;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding-bottom: 12px;
+                        for row[index] in root.rows: VerticalLayout {
+                            padding-top: row.is-reason && index > 0 ? 12px : 0;
+                            if row.is-reason && index > 0: Rectangle {
+                                height: 1px;
+                                background: Theme.separator;
                             }
-                            Label {
-                                min-width: 0;
-                text: row.detail;
-                                font-size: row.is-reason ? 16px : 14px;
-                                color: Theme.secondary-text;
+                            VerticalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: row.is-reason ? 14px : 10px;
+                                Label {
+                                    min-width: 0;
+                                    text: row.name;
+                                    font-size: row.is-reason ? 17px : 16px;
+                                    font-weight: 800;
+                                }
+                                Label {
+                                    min-width: 0;
+                                    text: row.detail;
+                                    font-size: row.is-reason ? 16px : 14px;
+                                    color: Theme.secondary-text;
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        Rectangle { height: 14px; }
-        HorizontalLayout {
-            height: 56px;
-            spacing: 12px;
-            BigButton {
-                width: root.can-back-up ? (root.width - 12px) / 2 : root.width;
-                secondary: true;
-                font-size: 18px;
-                text: @tr("Back");
-                clicked => { root.back(); }
-            }
-            if root.can-back-up: BigButton {
-                width: (root.width - 12px) / 2;
-                font-size: 18px;
-                text: @tr("Back up again");
-                clicked => { root.back-up(); }
+            Rectangle { height: 14px; }
+            HorizontalLayout {
+                height: 56px;
+                spacing: 12px;
+                BigButton {
+                    width: root.can-back-up ? (root.width - 12px) / 2 : root.width;
+                    secondary: true;
+                    font-size: 18px;
+                    text: @tr("Back");
+                    takes-focus: true;
+                    clicked => { root.back(); }
+                }
+                if root.can-back-up: BigButton {
+                    width: (root.width - 12px) / 2;
+                    font-size: 18px;
+                    text: @tr("Back up again");
+                    clicked => { root.back-up(); }
+                }
             }
         }
     }
@@ -369,6 +389,7 @@ component Notice inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Image {
+                accessible-role: none;
                 width: 24px;
                 height: 24px;
                 source: Theme.dark ? @image-url("images/warning-dark.svg") : @image-url("images/warning.svg");
@@ -398,6 +419,7 @@ component SettingsPage {
     in property <bool> picking;
     // 0: automatic, 1: English, 2: French
     in property <int> language;
+    in property <string> version;
     callback add-folder;
     callback remove-folder(int);
     callback add-disk(int);
@@ -406,103 +428,123 @@ component SettingsPage {
     callback save;
     callback cancel;
 
-    VerticalLayout {
-        Title {
-            text: @tr("Settings");
-            font-size: root.width < 450px ? 24px : 28px;
-        }
-        Rectangle { height: 8px; }
-        scroll := ScrollView {
-            vertical-stretch: 1;
-            min-height: 0;
-            content-width: self.width;
-            content-height: max(self.height, body.preferred-height);
-            body := VerticalLayout {
-                // Leaves room for the scroll bar and for the focus outline.
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: self.preferred-height;
-                padding: 6px;
-                padding-right: 16px;
-                spacing: 8px;
-                if root.notice != "": Notice { text: root.notice; }
-
-                SettingsHeading { text: @tr("Folders to back up"); }
-                if root.folders.length == 0: Label { text: @tr("No folder yet."); }
-                for folder[index] in root.folders: SettingsRowView {
-                    item: folder;
-                    activated => { root.remove-folder(index); }
-                }
-                if root.folder-notice != "": Notice { text: root.folder-notice; }
-                HorizontalLayout {
-                    alignment: start;
-                    SmallButton {
-                        text: @tr("Add a folder…");
-                        fill: Theme.background;
-                        enabled: !root.picking;
-                        clicked => { root.add-folder(); }
-                    }
-                }
-
-                Rectangle { height: 8px; }
-                SettingsHeading { text: @tr("Backup disks"); }
-                if root.disks.length == 0: Label { text: @tr("No disk yet."); }
-                for disk[index] in root.disks: SettingsRowView {
-                    item: disk;
-                    activated => { root.remove-disk(index); }
-                }
-                if root.other-disks.length > 0: Label {
-                    text: @tr("Other connected disks");
-                    font-weight: 700;
-                }
-                for disk[index] in root.other-disks: SettingsRowView {
-                    item: disk;
-                    to-add: true;
-                    activated => { root.add-disk(index); }
-                }
-                if root.disk-notice != "": Notice { text: root.disk-notice; }
-                Label {
-                    text: @tr("To add a disk, connect it first.");
-                    color: Theme.secondary-text;
-                }
-
-                Rectangle { height: 8px; }
-                SettingsHeading { text: @tr("Language"); }
-                HorizontalLayout {
+    KeyboardScroll {
+        position <=> scroll.content-y;
+        visible-size: scroll.height;
+        total-size: scroll.content-height;
+        VerticalLayout {
+            Title {
+                text: @tr("Settings");
+                font-size: root.width < 450px ? 24px : 28px;
+            }
+            Rectangle { height: 8px; }
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                min-height: 0;
+                content-width: self.width;
+                content-height: max(self.height, body.preferred-height);
+                body := VerticalLayout {
+                    // Leaves room for the scroll bar and for the focus outline.
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    padding: 6px;
+                    padding-right: 16px;
                     spacing: 8px;
-                    // Each language is shown in its own language.
-                    for name[index] in [@tr("Automatic"), "English", "Français"]: RadioCard {
-                        width: (body.width - 22px - 16px) / 3;
-                        text: name;
-                        checked: root.language == index;
-                        clicked => { root.select-language(index); }
+                    if root.notice != "": Notice { text: root.notice; }
+
+                    SettingsHeading { text: @tr("Folders to back up"); }
+                    if root.folders.length == 0: Label { text: @tr("No folder yet."); }
+                    for folder[index] in root.folders: SettingsRowView {
+                        item: folder;
+                        activated => {
+                            root.remove-folder(index);
+                            // The next row keeps the focus, unless there is none.
+                            if index >= root.folders.length { add-folder-button.focus(); }
+                        }
+                    }
+                    if root.folder-notice != "": Notice { text: root.folder-notice; }
+                    HorizontalLayout {
+                        alignment: start;
+                        add-folder-button := SmallButton {
+                            text: @tr("Add a folder…");
+                            fill: Theme.background;
+                            enabled: !root.picking;
+                            clicked => { root.add-folder(); }
+                        }
+                    }
+
+                    Rectangle { height: 8px; }
+                    SettingsHeading { text: @tr("Backup disks"); }
+                    if root.disks.length == 0: Label { text: @tr("No disk yet."); }
+                    for disk[index] in root.disks: SettingsRowView {
+                        item: disk;
+                        activated => {
+                            root.remove-disk(index);
+                            if index >= root.disks.length { add-folder-button.focus(); }
+                        }
+                    }
+                    if root.other-disks.length > 0: Label {
+                        text: @tr("Other connected disks");
+                        font-weight: 700;
+                    }
+                    for disk[index] in root.other-disks: SettingsRowView {
+                        item: disk;
+                        to-add: true;
+                        activated => {
+                            root.add-disk(index);
+                            if index >= root.other-disks.length { add-folder-button.focus(); }
+                        }
+                    }
+                    if root.disk-notice != "": Notice { text: root.disk-notice; }
+                    Label {
+                        text: @tr("To add a disk, connect it first.");
+                        color: Theme.secondary-text;
+                    }
+
+                    Rectangle { height: 8px; }
+                    SettingsHeading { text: @tr("Language"); }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        // Each language is shown in its own language.
+                        for name[index] in [@tr("Automatic"), "English", "Français"]: RadioCard {
+                            width: (body.width - 22px - 16px) / 3;
+                            text: name;
+                            checked: root.language == index;
+                            clicked => { root.select-language(index); }
+                        }
+                    }
+
+                    Rectangle { height: 8px; }
+                    Label {
+                        text: @tr("Removing a folder or a disk never deletes existing backups.");
+                        color: Theme.secondary-text;
+                    }
+                    Label {
+                        text: @tr("Version {}", root.version);
+                        font-size: 14px;
+                        color: Theme.secondary-text;
                     }
                 }
-
-                Rectangle { height: 8px; }
-                Label {
-                    text: @tr("Removing a folder or a disk never deletes existing backups.");
-                    color: Theme.secondary-text;
+            }
+            Rectangle { height: 14px; }
+            HorizontalLayout {
+                height: 56px;
+                spacing: 12px;
+                BigButton {
+                    width: (root.width - 12px) / 2;
+                    secondary: true;
+                    font-size: 18px;
+                    text: @tr("Cancel");
+                    clicked => { root.cancel(); }
                 }
-            }
-        }
-        Rectangle { height: 14px; }
-        HorizontalLayout {
-            height: 56px;
-            spacing: 12px;
-            BigButton {
-                width: (root.width - 12px) / 2;
-                secondary: true;
-                font-size: 18px;
-                text: @tr("Cancel");
-                clicked => { root.cancel(); }
-            }
-            BigButton {
-                width: (root.width - 12px) / 2;
-                font-size: 18px;
-                text: @tr("Save");
-                clicked => { root.save(); }
+                BigButton {
+                    width: (root.width - 12px) / 2;
+                    font-size: 18px;
+                    text: @tr("Save");
+                    clicked => { root.save(); }
+                }
             }
         }
     }
@@ -549,6 +591,7 @@ export component MainWindow inherits Window {
     in property <string> notice;
     in property <bool> picking;
     in property <int> language;
+    in property <string> version;
 
     callback run(Command);
     callback stop;
@@ -641,6 +684,7 @@ export component MainWindow inherits Window {
             notice: root.notice;
             picking: root.picking;
             language: root.language;
+            version: root.version;
             add-folder => { root.add-folder(); }
             remove-folder(index) => { root.remove-folder(index); }
             add-disk(index) => { root.add-disk(index); }
@@ -656,38 +700,50 @@ export component MainWindow inherits Window {
         height: root.height - self.y;
         background: #3A2115.with-alpha(62%);
         TouchArea { }
-        Rectangle {
-            width: min(parent.width - 80px, 480px);
-            height: stop-body.preferred-height;
-            y: max(8px, (parent.height - self.height) / 2 - 20px);
-            border-radius: 20px;
-            background: Theme.surface;
-            stop-body := VerticalLayout {
-                padding: 28px;
-                spacing: 10px;
-                Title {
-                    text: @tr("Stop the backup?");
-                    font-size: 26px;
-                    accessible-live-region: assertive;
+        FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.answer-stop(false);
+                    return accept;
                 }
-                Label {
-                    text: root.stop-sentence;
-                    font-size: 18px;
-                    accessible-live-region: assertive;
-                }
-                Rectangle { height: 2px; }
-                BigButton {
-                    height: 72px;
-                    font-size: 22px;
-                    text: @tr("Keep backing up");
-                    clicked => { root.answer-stop(false); }
-                }
-                BigButton {
-                    height: 52px;
-                    font-size: 17px;
-                    secondary: true;
-                    text: root.stop-closes ? @tr("Stop and close") : @tr("Stop the backup");
-                    clicked => { root.answer-stop(true); }
+                reject
+            }
+            Rectangle {
+                width: min(parent.width - 80px, 480px);
+                height: stop-body.preferred-height;
+                y: max(8px, (parent.height - self.height) / 2 - 20px);
+                border-radius: 20px;
+                background: Theme.surface;
+                stop-body := VerticalLayout {
+                    padding: 28px;
+                    spacing: 10px;
+                    Title {
+                        text: @tr("Stop the backup?");
+                        font-size: 26px;
+                        accessible-live-region: assertive;
+                    }
+                    Label {
+                        text: root.stop-sentence;
+                        font-size: 18px;
+                        accessible-live-region: assertive;
+                    }
+                    Rectangle { height: 2px; }
+                    BigButton {
+                        height: 72px;
+                        font-size: 22px;
+                        text: @tr("Keep backing up");
+                        takes-focus: true;
+                        clicked => { root.answer-stop(false); }
+                    }
+                    BigButton {
+                        height: 52px;
+                        font-size: 17px;
+                        secondary: true;
+                        text: root.stop-closes ? @tr("Stop and close") : @tr("Stop the backup");
+                        clicked => { root.answer-stop(true); }
+                    }
                 }
             }
         }

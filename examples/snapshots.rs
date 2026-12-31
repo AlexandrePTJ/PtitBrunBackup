@@ -15,7 +15,7 @@ use chrono::Local;
 use ptitbrun_backup::engine::config::{Config, Disk};
 use ptitbrun_backup::engine::state::State;
 use ptitbrun_backup::platform::fake::FakePlatform;
-use ptitbrun_backup::ui::{App, Command, MainWindow, Page, Paths, Theme};
+use ptitbrun_backup::ui::{App, Command, MainWindow, Page, Paths, Picture, Theme};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, PlatformError, WindowAdapter};
 use slint::{ComponentHandle, Model, PhysicalSize, Rgb8Pixel};
@@ -82,8 +82,11 @@ impl Scene {
     }
 
     fn start(&self) -> Rc<App> {
-        let platform =
-            FakePlatform { disks_dir: self.path("disks"), language: Some(self.language.clone()) };
+        let platform = FakePlatform {
+            disks_dir: self.path("disks"),
+            language: Some(self.language.clone()),
+            duration: None,
+        };
         let paths = Paths {
             config: self.path("settings/config.toml"),
             state: self.path("settings/state.toml"),
@@ -152,11 +155,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     slint::platform::set_platform(Box::new(Headless))?;
     // One group per run lets a script draw them at the same time.
     let group = std::env::args().nth(3).unwrap_or_default();
-    let groups: [(&str, Group); 4] = [
+    let groups: [(&str, Group); 5] = [
         ("waiting", waiting),
         ("everyday", everyday),
         ("problems", problems),
         ("questions", questions),
+        ("motion", motion),
     ];
     for (_, draw) in groups.iter().filter(|(name, _)| group.is_empty() || group == *name) {
         draw(&out, &language);
@@ -233,6 +237,28 @@ fn everyday(out: &Path, language: &str) {
     scene.draw(&app, "G6", NORMAL);
     app.main.global::<Theme>().invoke_force_dark(true);
     scene.draw(&app, "G6-dark", NORMAL);
+}
+
+/// The box closing at the end of a copy, then the copy without animations.
+fn motion(out: &Path, language: &str) {
+    let scene = Scene::new(out, language, &[("MAISON", 6)]);
+    scene.connect("MAISON");
+    let app = scene.start();
+    // `tick` is not called: only what the pictures do matters here.
+    app.main.set_picture(Picture::Copying);
+    scene.draw(&app, "closing-0", NORMAL);
+    app.main.set_picture(Picture::Done);
+    let start = Instant::now();
+    for n in 1..=8 {
+        scene.draw(&app, &format!("closing-{n}"), NORMAL);
+        println!("closing-{n}: {:?}", start.elapsed());
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    let theme = app.main.global::<Theme>();
+    theme.set_reduced_motion(true);
+    theme.set_keyboard(true);
+    app.main.set_picture(Picture::Copying);
+    scene.draw(&app, "still", NORMAL);
 }
 
 fn problems(out: &Path, language: &str) {

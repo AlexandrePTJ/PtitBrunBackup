@@ -37,6 +37,8 @@ Rejected: egui (centered, wrapping and resizable layouts are harder, no gain her
 The window draws its own title bar, as in the mockups. If it misbehaves on Windows, the system title bar comes back and "Settings" moves just below it.
 
 ### From engine to screen
+The box closes in 1.1 s at the end of the copy and stays closed for 0.4 s, instead of the 300 ms of the design, which nobody noticed.
+
 A pure function turns the disks, the settings, the running backup and its reports into a screen description, tested without a window. The Slint files only draw it. The engine is unchanged: whether a disk was modified before an interruption is deduced from its start event.
 
 ### Built-in copy engine

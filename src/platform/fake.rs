@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use super::simulated::volume;
 use super::{Platform, Volume};
@@ -12,6 +13,8 @@ use super::{Platform, Volume};
 pub struct FakePlatform {
     pub disks_dir: PathBuf,
     pub language: Option<String>,
+    /// Backups run at full speed without it.
+    pub duration: Option<Duration>,
 }
 
 impl Platform for FakePlatform {
@@ -34,5 +37,9 @@ impl Platform for FakePlatform {
 
     fn display_language(&self) -> Option<String> {
         self.language.clone()
+    }
+
+    fn simulated_duration(&self) -> Option<Duration> {
+        self.duration
     }
 }

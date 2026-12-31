@@ -65,6 +65,10 @@ The application SHALL accept folders given on the command line as simulated exte
 - **WHEN** the folder is renamed
 - **THEN** the disk is shown as disconnected within 5 seconds, and connected again once the folder has its name back
 
+#### Scenario: Visible progress
+- **WHEN** a simulated backup copies a few small files
+- **THEN** it takes 20 seconds by default, or the duration given on the command line, and its progress advances regularly
+
 #### Scenario: Real settings and disks preserved
 - **WHEN** a simulation is running and a real authorized disk is connected
 - **THEN** that disk is not offered, and the real settings are neither read nor changed

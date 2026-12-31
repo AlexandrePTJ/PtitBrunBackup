@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ptitbrun_backup::engine::CONFIG_FILE;
-use ptitbrun_backup::platform::simulated::{SimulatedPlatform, disks_from_arguments};
+use ptitbrun_backup::platform::simulated::{Arguments, SimulatedPlatform, parse_arguments};
 use ptitbrun_backup::platform::{InstanceLock, Platform};
 use ptitbrun_backup::ui::{App, FolderPicker, Paths};
 
@@ -27,15 +27,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(windows)]
 fn run() -> Result<(), Box<dyn Error>> {
     use ptitbrun_backup::platform::windows::{WindowsPlatform, activate_window};
-    let disks = disks_from_arguments(std::env::args_os().skip(1))?;
+    let Arguments { disks, duration } = parse_arguments(std::env::args_os().skip(1))?;
     let app_data = std::env::var_os("APPDATA").ok_or("APPDATA is not defined")?;
     let app_data = Path::new(&app_data);
     if disks.is_empty() {
+        if std::env::args_os().len() > 1 {
+            return Err("--simulate-duration requires --simulate-disk".into());
+        }
         let activate = || activate_window("PtitBrunBackup");
         let data_dir = app_data.join("PtitBrunBackup");
         return start(&data_dir, Arc::new(WindowsPlatform), Box::new(pick_folder), false, activate);
     }
-    let platform = SimulatedPlatform { disks, language: WindowsPlatform.display_language() };
+    let platform = SimulatedPlatform { disks, system: Box::new(WindowsPlatform), duration };
     let activate = || activate_window("PtitBrunBackup (simulation)");
     // The real settings must neither be used nor changed.
     let data_dir = app_data.join("PtitBrunBackup-simulation");
@@ -45,16 +48,17 @@ fn run() -> Result<(), Box<dyn Error>> {
 #[cfg(not(windows))]
 fn run() -> Result<(), Box<dyn Error>> {
     use ptitbrun_backup::platform::fake::FakePlatform;
-    let disks = disks_from_arguments(std::env::args_os().skip(1))?;
+    let Arguments { disks, duration } = parse_arguments(std::env::args_os().skip(1))?;
     let dir = std::env::var_os("PTITBRUN_DEV_DIR")
         .ok_or("Only Windows is supported. For development, see PTITBRUN_DEV_DIR in README.md")?;
     let dir = std::path::absolute(dir)?;
     let language = std::env::var("LANG").ok();
     let simulation = !disks.is_empty();
+    let system = FakePlatform { disks_dir: dir.join("disks"), language, duration };
     let platform: Arc<dyn Platform> = if simulation {
-        Arc::new(SimulatedPlatform { disks, language })
+        Arc::new(SimulatedPlatform { disks, system: Box::new(system), duration })
     } else {
-        Arc::new(FakePlatform { disks_dir: dir.join("disks"), language })
+        Arc::new(system)
     };
     let settings = dir.join(if simulation { "settings-simulation" } else { "settings" });
     start(&settings, platform, dev_picker(dir.join("pc")), simulation, || {

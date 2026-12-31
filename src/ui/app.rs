@@ -18,7 +18,7 @@ use slint::{
 
 use super::screen::{self, End, Situation};
 use super::worker::{Backup, Message};
-use super::{Command, MainWindow, Page, SettingsRow, Texts, texts};
+use super::{Command, MainWindow, Page, SettingsRow, Texts, Theme, texts};
 use crate::engine::config::{Config, Disk, FolderRejection, LanguageChoice, Unreadable};
 use crate::engine::fsutil::is_within;
 use crate::engine::run::{Event, MassiveChange};
@@ -135,6 +135,8 @@ impl App {
             data: RefCell::new(data),
         });
         app.connect();
+        app.main.set_version(env!("CARGO_PKG_VERSION").into());
+        app.follow_motion_setting();
         app.apply_language();
         app.refresh();
         Ok(app)
@@ -195,6 +197,8 @@ impl App {
     pub fn tick(&self) {
         let mut changed = false;
         if let Some(volumes) = self.volumes.try_iter().last() {
+            // It may be changed while the application runs, and there is no notification.
+            self.follow_motion_setting();
             let mut data = self.data.borrow_mut();
             if data.volumes != volumes {
                 changed = true;
@@ -206,6 +210,10 @@ impl App {
         if changed {
             self.refresh();
         }
+    }
+
+    fn follow_motion_setting(&self) {
+        self.main.global::<Theme>().set_reduced_motion(self.platform.reduced_motion());
     }
 
     fn run_command(&self, command: Command) {
@@ -691,13 +699,23 @@ fn unauthorized<'a>(disks: &[Disk], volumes: &'a [Volume]) -> Vec<&'a Volume> {
     volumes.iter().filter(|v| disks.iter().all(|d| d.volume_id != v.id)).collect()
 }
 
-/// Replaces a list only if it changed, to keep the scroll position and the focus.
+/// Changes only the rows that differ, to keep the scroll position and the focus.
 fn update_model<T: Clone + PartialEq + 'static>(
     current: &ModelRc<T>,
     rows: Vec<T>,
     set: impl FnOnce(ModelRc<T>),
 ) {
-    if !current.iter().eq(rows.iter().cloned()) {
-        set(ModelRc::new(VecModel::from(rows)));
+    let Some(model) = current.as_any().downcast_ref::<VecModel<T>>() else {
+        return set(ModelRc::new(VecModel::from(rows)));
+    };
+    while model.row_count() > rows.len() {
+        model.remove(model.row_count() - 1);
+    }
+    for (index, row) in rows.into_iter().enumerate() {
+        match model.row_data(index) {
+            None => model.push(row),
+            Some(current) if current != row => model.set_row_data(index, row),
+            Some(_) => {}
+        }
     }
 }

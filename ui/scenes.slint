@@ -17,9 +17,35 @@ export enum Picture {
     same,
 }
 
-// The box being filled: a sheet falls into it every two seconds.
+// Flap of the box: from open (0) to closed (1), it turns around its fixed edge.
+component Flap inherits Path {
+    in property <float> closed;
+    // -1 for the left one, 1 for the right one.
+    in property <float> side;
+    property <float> lift: 45 * sin(180deg * root.closed);
+    function px(x: float) -> float { 330 + 0.95 * root.side * x }
+    function py(y: float) -> float { 232 + 0.95 * y }
+    width: 100%;
+    height: 100%;
+    viewbox-width: 512;
+    viewbox-height: 240;
+    fill: #DFB68F;
+    MoveTo { x: root.px(80); y: root.py(-104); }
+    LineTo { x: root.px(58); y: root.py(-130); }
+    LineTo { x: root.px(90 * (1 - root.closed)); y: root.py(-146 + 16 * root.closed - root.lift); }
+    LineTo { x: root.px(116 * (1 - root.closed)); y: root.py(-120 + 16 * root.closed - root.lift); }
+    Close { }
+}
+
+// The box being filled: a sheet falls into it every two seconds. It closes at the end.
 component CopyingScene {
-    in property <bool> moving: !Theme.reduced-motion;
+    in property <bool> closing;
+    property <bool> moving: !Theme.reduced-motion && !root.closing;
+    property <float> closed;
+    animate closed { duration: Theme.box-closing; easing: ease-in-out; }
+    // This element may be created again when the copy ends: the animation must start in both cases.
+    init => { if root.closing { root.closed = 1; } }
+    changed closing => { root.closed = root.closing ? 1 : 0; }
     property <length> unit: min(root.width / 512, min(root.height, 320px) / 240);
     // From 0 to 1 every two seconds.
     property <float> phase: root.moving ? mod(animation-tick(), 2s) / 2s : 1;
@@ -30,11 +56,13 @@ component CopyingScene {
         height: 240 * root.unit;
         y: parent.height - self.height;
         Image {
+            accessible-role: none;
             source: @image-url("images/copying-back.svg");
             width: 100%;
             height: 100%;
         }
         if root.moving: Image {
+            accessible-role: none;
             source: @image-url("images/sheet.svg");
             x: (330 - 25) * root.unit;
             y: (-20 + 170 * root.fall * root.fall) * root.unit;
@@ -42,12 +70,18 @@ component CopyingScene {
             height: 81.7 * root.unit;
             opacity: min(root.fall * 5, 1);
         }
+        // The sheets sink into the box before the flaps meet.
         Image {
+            accessible-role: none;
             source: @image-url("images/copying-sheets.svg");
+            y: 70 * min(root.closed * 2, 1) * root.unit;
             width: 100%;
             height: 100%;
         }
+        Flap { side: -1; closed: root.closed; }
+        Flap { side: 1; closed: root.closed; }
         Image {
+            accessible-role: none;
             source: @image-url("images/copying-front.svg");
             width: 100%;
             height: 100%;
@@ -55,15 +89,32 @@ component CopyingScene {
     }
 }
 
-// Illustrations are decorative: screen readers ignore them.
+// Illustrations are decorative: screen readers must ignore them, hence the roles.
 export component Scene {
     in property <Picture> picture;
     in property <length> height-limit: 320px;
-    if root.picture == Picture.copying: CopyingScene {
+    // Assigned, not bound: it must keep the previous value until `picture` has been handled.
+    property <bool> was-copying;
+    property <bool> closing;
+    init => { root.was-copying = root.picture == Picture.copying; }
+    changed picture => {
+        root.closing = root.was-copying && !Theme.reduced-motion
+            && (root.picture == Picture.done || root.picture == Picture.partial);
+        root.was-copying = root.picture == Picture.copying;
+    }
+    Timer {
+        // The closed box stays visible for a moment.
+        interval: Theme.box-closing + 400ms;
+        running: root.closing;
+        triggered => { root.closing = false; }
+    }
+    if root.picture == Picture.copying || root.closing: CopyingScene {
         width: 100%;
         height: 100%;
+        closing: root.closing;
     }
-    if root.picture != Picture.copying: Image {
+    if root.picture != Picture.copying && !root.closing: Image {
+        accessible-role: none;
         property <length> unit: min(root.width / 512, min(root.height, root.height-limit) / 240);
         source: root.picture == Picture.nothing ? (Theme.dark ? @image-url("images/nothing-dark.svg") : @image-url("images/nothing.svg"))
             : root.picture == Picture.one ? @image-url("images/one.svg")

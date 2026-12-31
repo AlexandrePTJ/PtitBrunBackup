@@ -191,6 +191,10 @@ Every action SHALL be usable with the keyboard, with a visible focus. State chan
 - **WHEN** the user only uses the keyboard
 - **THEN** they can back up, answer questions, change the settings and close the application
 
+#### Scenario: Focus when the window changes
+- **WHEN** a question appears while the user is using the keyboard
+- **THEN** the focus goes to the answer that changes nothing, and a key held down does not answer it
+
 #### Scenario: Screen reader
 - **WHEN** the copy ends while a screen reader is active
 - **THEN** the new title is announced and the illustration is ignored
@@ -198,6 +202,13 @@ Every action SHALL be usable with the keyboard, with a visible focus. State chan
 #### Scenario: Animations turned off
 - **WHEN** Windows is set to turn animations off
 - **THEN** nothing moves except the progress bar, which advances in steps
+
+### Requirement: Version
+The settings SHALL show the version of the application.
+
+#### Scenario: Asking for help
+- **WHEN** the user opens the settings
+- **THEN** the version number is shown at the bottom
 
 ### Requirement: Single instance
 Only one instance of the application SHALL run at a time per Windows session.

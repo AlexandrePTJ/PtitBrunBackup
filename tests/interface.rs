@@ -4,15 +4,16 @@ use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleLiveness, AccessibleRole, ElementHandle, ElementRoot};
 use ptitbrun_backup::engine::config::{Config, Disk, LanguageChoice};
 use ptitbrun_backup::engine::state::State;
 use ptitbrun_backup::platform::fake::FakePlatform;
-use ptitbrun_backup::ui::{App, CardIcon, Page, Paths, SettingsRow};
-use slint::platform::WindowEvent;
+use ptitbrun_backup::platform::{Platform, Volume};
+use ptitbrun_backup::ui::{App, CardIcon, Page, Paths, SettingsRow, Theme};
+use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, ModelRc};
 use tempfile::TempDir;
 
@@ -100,6 +101,29 @@ impl Fixture {
         self.app.main.window().dispatch_event(WindowEvent::CloseRequested);
     }
 
+    /// Presses keys one after the other, as a person who does not use the mouse.
+    fn press(&self, keys: &[Key]) {
+        for key in keys {
+            self.settle();
+            let text = slint::SharedString::from(*key);
+            let window = self.app.main.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+        }
+        self.settle();
+    }
+
+    /// Lets the elements that have just appeared take the focus.
+    fn settle(&self) {
+        for _ in 0..3 {
+            self.app
+                .main
+                .root_element()
+                .visit_descendants(|_| std::ops::ControlFlow::<()>::Continue(()));
+            slint::platform::update_timers_and_animations();
+        }
+    }
+
     fn buttons(&self) -> Vec<String> {
         self.app.main.get_buttons().iter().map(|b| b.text.into()).collect()
     }
@@ -110,8 +134,15 @@ impl Fixture {
 }
 
 fn start(dir: &Path, language: &str) -> (Rc<App>, Rc<Cell<Option<PathBuf>>>) {
-    let platform =
-        FakePlatform { disks_dir: dir.join("disks"), language: Some(language.to_owned()) };
+    let platform = FakePlatform {
+        disks_dir: dir.join("disks"),
+        language: Some(language.to_owned()),
+        duration: None,
+    };
+    start_on(dir, Arc::new(platform))
+}
+
+fn start_on(dir: &Path, platform: Arc<dyn Platform>) -> (Rc<App>, Rc<Cell<Option<PathBuf>>>) {
     let paths =
         Paths { config: dir.join("settings/config.toml"), state: dir.join("settings/state.toml") };
     let pick = Rc::new(Cell::new(None));
@@ -119,7 +150,9 @@ fn start(dir: &Path, language: &str) -> (Rc<App>, Rc<Cell<Option<PathBuf>>>) {
     let picker = Box::new(move |_: &slint::Window, result: std::sync::mpsc::Sender<_>| {
         result.send(next.take()).unwrap();
     });
-    (App::new(Arc::new(platform), paths, picker).unwrap(), pick)
+    let app = App::new(platform, paths, picker).unwrap();
+    app.main.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+    (app, pick)
 }
 
 fn configure(dir: &Path) {
@@ -685,4 +718,243 @@ fn unreadable_settings() {
     f.click("Enregistrer");
     assert_eq!(f.config().language, LanguageChoice::Fr);
     assert_eq!(fs::read_to_string(f.path("settings/config.damaged")).unwrap(), "damaged [");
+}
+
+#[test]
+fn backing_up_and_closing_with_the_keyboard() {
+    let f = Fixture::configured(&["ONE"]);
+    f.app.main.show().unwrap();
+    f.wait_title(ONE);
+    // The main action has the focus, without showing it to those who use the mouse.
+    f.settle();
+    assert!(!f.app.main.global::<Theme>().get_keyboard());
+    f.press(&[Key::Return]);
+    f.wait_title(SAFE);
+    assert!(f.app.main.global::<Theme>().get_keyboard());
+    assert_eq!(f.buttons(), ["Close"]);
+    f.press(&[Key::Space]);
+    assert!(!f.app.main.window().is_visible());
+}
+
+#[test]
+fn answering_questions_with_the_keyboard() {
+    let f = with_two_questions();
+    // The safe answer has the focus, the other one comes next.
+    f.press(&[Key::Tab, Key::Return]);
+    assert_eq!(f.app.main.get_question_title(), "The Photos folder is now empty");
+    f.press(&[Key::Backtab, Key::Return]);
+    f.wait_title("Nothing was backed up, as you asked");
+
+    f.press(&[Key::Return]);
+    f.wait_question("Many files have changed in Documents");
+    f.press(&[Key::Return]);
+    f.wait_title("Nothing was backed up, as you asked");
+}
+
+#[test]
+fn a_key_held_down_does_not_answer_a_question() {
+    let f = with_massive_change();
+    f.settle();
+    let text = slint::SharedString::from(Key::Return);
+    f.app.main.window().dispatch_event(WindowEvent::KeyPressRepeated { text });
+    assert_eq!(f.app.main.get_page(), Page::Question);
+    f.click("Do not back up");
+}
+
+#[test]
+fn stopping_with_the_keyboard() {
+    let f = with_large_copy();
+    f.press(&[Key::Return]);
+    f.wait("the copy", |app| app.main.get_progress() > 0.0);
+    f.press(&[Key::Return]);
+    assert!(f.app.main.get_stop_asked());
+    f.press(&[Key::Tab, Key::Return]);
+    f.wait_title("Backup stopped at your request");
+}
+
+#[test]
+fn escape_keeps_backing_up() {
+    let f = with_massive_change();
+    f.settle();
+    f.close_window();
+    f.press(&[Key::Escape]);
+    assert!(!f.app.main.get_stop_asked() && f.app.main.get_busy());
+    // The safe answer of the question behind has the focus again.
+    f.press(&[Key::Return]);
+    assert!(f.app.main.get_question_sentence().starts_with("On ONE,"));
+    f.wait("the second question", |app| app.main.get_question_sentence().starts_with("On TWO,"));
+    f.press(&[Key::Return]);
+    f.wait_title("Nothing was backed up, as you asked");
+}
+
+#[test]
+fn changing_settings_with_the_keyboard() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    // After the last button, the focus returns to the title bar, which starts with "Settings".
+    f.press(&[Key::Tab, Key::Return]);
+    assert_eq!(f.app.main.get_page(), Page::Settings);
+    // Minimize, maximize, close, then the first folder. Removing it leaves "Add a folder".
+    f.press(&[Key::Tab, Key::Tab, Key::Tab, Key::Tab, Key::Return]);
+    assert_eq!(f.app.main.get_folders().row_count(), 0);
+    f.pick.set(Some(f.path("pc/Photos")));
+    f.press(&[Key::Return]);
+    f.app.tick();
+    assert_eq!(names(f.app.main.get_folders()), ["Photos"]);
+    // Two disks: removing the first one keeps the focus on the next one.
+    f.press(&[Key::Tab, Key::Return]);
+    assert_eq!(names(f.app.main.get_disks()), ["TWO"]);
+    f.press(&[Key::Return]);
+    assert_eq!(f.app.main.get_disks().row_count(), 0);
+    assert_eq!(f.app.main.get_page(), Page::Settings);
+}
+
+#[test]
+fn the_list_scrolls_and_closes_with_the_keyboard() {
+    let f = Fixture::configured(&["ONE"]);
+    for n in 0..40 {
+        std::fs::create_dir_all(f.path("pc/Documents")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/", f.path(&format!("pc/Documents/{n}"))).unwrap();
+        #[cfg(windows)]
+        let _ = n;
+    }
+    if cfg!(windows) {
+        return; // Creating links needs special rights there.
+    }
+    f.app.main.window().set_size(slint::PhysicalSize::new(560, 520));
+    f.wait_title(ONE);
+    f.press(&[Key::Return]);
+    f.wait_title(SAFE);
+    f.press(&[Key::Return]);
+    assert_eq!(f.app.main.get_page(), Page::List);
+    f.settle();
+    let top = |label| {
+        let mut found = ElementHandle::find_by_accessible_label(&f.app.main, label);
+        found.next().map(|e| e.absolute_position().y)
+    };
+    let reason = top("39").or_else(|| top("0"));
+    let before = reason.unwrap();
+    f.press(&[Key::DownArrow, Key::DownArrow]);
+    let after = top("39").or_else(|| top("0")).unwrap();
+    assert!(after < before, "{after} {before}");
+    f.press(&[Key::Home, Key::Escape]);
+    assert_eq!(f.app.main.get_page(), Page::State);
+}
+
+/// Behaves like a PC where animations are off, and records the requests to stay awake.
+struct QuietPlatform {
+    disks: FakePlatform,
+    awake: Arc<Mutex<Vec<bool>>>,
+}
+
+impl Platform for QuietPlatform {
+    fn external_volumes(&self) -> Vec<Volume> {
+        self.disks.external_volumes()
+    }
+
+    fn display_language(&self) -> Option<String> {
+        self.disks.display_language()
+    }
+
+    fn reduced_motion(&self) -> bool {
+        true
+    }
+
+    fn keep_awake(&self, awake: bool) {
+        self.awake.lock().unwrap().push(awake);
+    }
+}
+
+#[test]
+fn the_pc_stays_awake_only_during_a_backup() {
+    let mut f = Fixture::configured(&["ONE"]);
+    assert!(!f.app.main.global::<Theme>().get_reduced_motion());
+    let awake = Arc::new(Mutex::new(Vec::new()));
+    let disks = FakePlatform { disks_dir: f.path("disks"), language: None, duration: None };
+    let platform = QuietPlatform { disks, awake: awake.clone() };
+    (f.app, f.pick) = start_on(f.dir.path(), Arc::new(platform));
+    assert!(f.app.main.global::<Theme>().get_reduced_motion());
+    fs::write(f.path("pc/Documents/large.bin"), vec![7u8; 100 << 20]).unwrap();
+    f.wait_title(ONE);
+    assert!(awake.lock().unwrap().is_empty());
+    f.click("Back up");
+    f.wait("the copy", |app| app.main.get_progress() > 0.0);
+    assert_eq!(*awake.lock().unwrap(), [true]);
+    f.wait_title(SAFE);
+    f.wait("sleep allowed again", |_| *awake.lock().unwrap() == [true, false]);
+}
+
+#[test]
+fn screen_readers_get_the_state_but_not_the_pictures() {
+    let f = Fixture::configured(&["ONE"]);
+    f.wait_title(ONE);
+    f.back_up();
+    f.settle();
+    let title = ElementHandle::find_by_accessible_label(&f.app.main, SAFE).next().unwrap();
+    assert_eq!(title.accessible_live_region(), Some(AccessibleLiveness::Polite));
+    let images = f.app.main.root_element().query_descendants();
+    assert!(images.match_accessible_role(AccessibleRole::Image).find_first().is_none());
+}
+
+#[test]
+fn settings_show_the_version() {
+    let f = Fixture::configured(&[]);
+    f.click("Settings");
+    assert!(shows(&f.app.main, concat!("Version ", env!("CARGO_PKG_VERSION"))));
+}
+
+/// One tiny file, and a backup that takes a known time.
+fn with_simulated_duration(seconds: u64) -> Fixture {
+    let mut f = Fixture::configured(&["ONE"]);
+    let platform = FakePlatform {
+        disks_dir: f.path("disks"),
+        language: None,
+        duration: Some(Duration::from_secs(seconds)),
+    };
+    (f.app, f.pick) = start_on(f.dir.path(), Arc::new(platform));
+    f.wait_title(ONE);
+    f
+}
+
+#[test]
+fn a_simulated_backup_can_be_followed_with_one_tiny_file() {
+    let f = with_simulated_duration(2);
+    let start = Instant::now();
+    f.click("Back up");
+    f.wait("the search", |app| app.main.get_searching());
+    let values = std::cell::RefCell::new(Vec::new());
+    f.wait("the end", |app| {
+        let mut values = values.borrow_mut();
+        let progress = app.main.get_progress();
+        if !app.main.get_searching() && values.last() != Some(&progress) {
+            values.push(progress);
+        }
+        !app.main.get_busy()
+    });
+    let mut values = values.into_inner();
+    values.pop(); // Reset once finished.
+    assert!(start.elapsed() > Duration::from_millis(1900), "{:?}", start.elapsed());
+    assert!(values.is_sorted() && values.len() > 15, "{values:?}");
+    assert_eq!(f.app.main.get_state_title(), SAFE);
+}
+
+#[test]
+fn a_simulated_backup_stops_at_once() {
+    let f = with_simulated_duration(60);
+    f.click("Back up");
+    f.click("Stop");
+    f.click("Stop the backup");
+    f.wait_title("Backup stopped at your request");
+}
+
+#[test]
+fn a_simulated_disconnection_is_seen_at_once() {
+    let f = with_simulated_duration(10);
+    f.click("Back up");
+    f.wait("the copy", |app| app.main.get_progress() > 0.0);
+    fs::rename(f.path("disks/ONE"), f.path("pc/unplugged")).unwrap();
+    let start = Instant::now();
+    f.wait_title("The backup stopped");
+    assert!(start.elapsed() < Duration::from_secs(1));
 }

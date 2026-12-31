@@ -6,6 +6,8 @@ external hard drives, with a single button. The interface is in English and Fren
 - **One way only**: the files of the PC are never modified.
 - **Several disks**: all connected backup disks are updated one after the other.
 - **Nothing is lost by mistake**: replaced and deleted files are kept for 180 days in dated folders.
+- **For everyone**: one state and one main action at a time, usable with the keyboard only, in light
+  or dark, with or without animations.
 - **No lock-in**: the copies are ordinary files, readable in File Explorer.
 
 User guide: [English](docs/user-guide.en.md) · [Français](docs/user-guide.fr.md)
@@ -44,9 +46,12 @@ mkdir C:\Test\OFFICE
 - The settings are separate, in `%APPDATA%\PtitBrunBackup-simulation`. The first time, choose the
   folders to back up and add the simulated disks, as with real ones.
 - Renaming or moving a folder unplugs the disk, giving it back its name plugs it in again. Do it
-  during a backup to simulate a disconnection.
+  during a backup to simulate a disconnection; Windows only refuses while a large file is written.
 - Two simulated disks whose `.volume-id` files have the same content cannot be told apart, like a
   disk and its clone.
+- A backup with files to copy takes 20 seconds, however small they are, so that its progress can be
+  seen. Change this with `--simulate-duration <seconds>`; 0 is the real speed. If nothing changed
+  since the last backup, only the search is shown, as with real disks.
 - Files are really copied, and the free space is the one of the disk that holds the folder.
 
 ## Development

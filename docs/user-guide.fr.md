@@ -3,24 +3,35 @@
 ## Sauvegarder
 
 1. Fermez Word, Outlook et vos autres applications : un fichier ouvert risque de ne pas être copié.
-2. Branchez un disque de sauvegarde et ouvrez PtitBrunBackup. Un point vert apparaît à côté du disque.
-3. Cliquez sur **Sauvegarder** et attendez le résultat.
+2. Ouvrez PtitBrunBackup et branchez un disque de sauvegarde. Son nom s’affiche au bout de quelques
+   secondes.
+3. Cliquez sur **Sauvegarder**. Vous pouvez vous éloigner, mais laissez le disque branché : le PC ne
+   se mettra pas en veille tout seul.
+4. Lisez le résultat :
 
-- **Vert** : tout est sauvegardé.
-- **Orange** : certains éléments n’ont pas été copiés. Cliquez sur **Détails** pour voir lesquels,
-  fermez les applications qui les utilisent, puis relancez la sauvegarde.
-- **Rouge** : la sauvegarde n’a pas été faite ou a été interrompue. Le message explique pourquoi.
+- **Vos fichiers sont à l’abri** : tout est sauvegardé. Éjectez le disque avant de le débrancher.
+- **Presque tout est à l’abri** : cliquez sur **Voir la liste** pour savoir ce qui n’a pas été copié
+  et quoi faire, puis sur **Sauvegarder à nouveau**.
+- **Autre message** : la sauvegarde n’est pas complète. La phrase sous le titre dit quoi faire. Vos
+  fichiers, eux, sont toujours sur le PC.
 
-Si l’application signale **beaucoup de changements** qui ne viennent pas de vous, choisissez **Ne pas
-sauvegarder** et demandez de l’aide.
+Pour arrêter une sauvegarde en cours, cliquez sur **Interrompre**. Elle sera incomplète : refaites-la
+dès que possible.
+
+## Si une question s’affiche
+
+L’application demande votre accord quand **beaucoup de fichiers ont changé** ou qu’un **dossier est
+maintenant vide**. Si cela ne vient pas de vous, choisissez **Ne pas sauvegarder** et demandez de
+l’aide : votre sauvegarde précédente reste intacte.
 
 ## Changer de disque
 
-1. Débranchez le premier disque (voir plus bas) et branchez le second.
-2. Attendez son point vert, puis cliquez de nouveau sur **Sauvegarder**.
+1. Éjectez et débranchez le premier disque (voir plus bas), puis branchez le second.
+2. Attendez que son nom s’affiche, puis cliquez sur **Sauvegarder**.
 
-La fenêtre affiche la date de la dernière sauvegarde de chaque disque. Rangez l’un des deux loin du
-PC et évitez de les brancher en même temps : un accident n’en toucherait alors qu’un seul.
+Quand aucun disque n’est branché, la fenêtre indique l’ancienneté de la sauvegarde de chacun. Rangez
+l’un des deux loin du PC et évitez de les brancher en même temps : un accident n’en toucherait alors
+qu’un seul.
 
 ## Récupérer un fichier
 
@@ -44,4 +55,4 @@ Les anciennes versions sont conservées 180 jours.
 
 Cliquez sur **Réglages** pour choisir les dossiers, les disques et la langue. Un disque doit être
 branché pour être ajouté. Retirer un dossier ou un disque de la liste ne supprime jamais ce qui est
-déjà sauvegardé.
+déjà sauvegardé. Le numéro de version, utile pour demander de l’aide, est tout en bas.

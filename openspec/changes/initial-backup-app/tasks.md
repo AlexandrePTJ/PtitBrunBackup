@@ -50,9 +50,10 @@ The first interface was rejected. Tasks 6.3 to 6.12 replace it, following `desig
 - [x] 6.7 Build the questions (Q1 to Q3) and "Stop"; verify accepting, refusing, two folders on one disk, stopping during the search and the copy, closing, and a backup that ends while the question is shown
 - [x] 6.8 Build the problems (H1 to H7) and the list (L1); verify each screen against its mockup, a mixed result and the return of the button after reconnecting the disk
 - [x] 6.9 Build the settings (R1) in the same window, with the language choice; verify authorizing two disks connected in turn, explained rejections, that cancelling changes nothing, the immediate language switch and the unreadable configuration case
-- [ ] 6.10 Handle sizes, dark theme, reduced animations (read from Windows), the box that closes at the end of the copy, keyboard and screen reader (S1 to S5); verify the smallest window with a 32-character disk name in both languages and a full backup with the keyboard only
+- [x] 6.10 Handle sizes, dark theme, reduced animations (read from Windows), the box that closes at the end of the copy, keyboard and screen reader (S1 to S5); verify the smallest window with a 32-character disk name in both languages and a full backup with the keyboard only
 - [x] 6.11 Remove the first interface and the prototype; verify that no unused text, image or component remains and that all tests pass
 - [ ] 6.12 Update the one-page user guides in English and French and the README; verify each step by following it in the application
+- [x] 6.13 Keep the PC awake during a backup only, and show the version in the settings; verify with tests
 
 ## 7. Validation on Windows
 
@@ -61,3 +62,4 @@ The first interface was rejected. Tasks 6.3 to 6.12 replace it, following `desig
 - [ ] 7.3 Test a OneDrive folder containing an online-only file; verify that it is copied or reported
 - [ ] 7.4 Review the application in French on a French Windows; verify that no English text remains and that no text is cut off
 - [ ] 7.5 Turn off animations, switch Windows to dark mode and run Narrator; verify that the window follows both settings and that each new state is announced
+- [ ] 7.6 Set the sleep delay to 1 minute and run a longer backup; verify that the PC stays awake until the end, then sleeps

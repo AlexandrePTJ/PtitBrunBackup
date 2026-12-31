@@ -3,24 +3,32 @@
 ## Backing up
 
 1. Close Word, Outlook and your other applications: an open file may not be copied.
-2. Connect a backup disk and open PtitBrunBackup. A green dot appears next to the disk.
-3. Click **Back up** and wait for the result.
+2. Open PtitBrunBackup and connect a backup disk. Its name appears after a few seconds.
+3. Click **Back up**. You can walk away, but leave the disk connected: the PC will not go to sleep by
+   itself.
+4. Read the result:
 
-- **Green**: everything is backed up.
-- **Orange**: some items were not copied. Click **Details** to see which ones, close the
-  applications using them, then back up again.
-- **Red**: the backup was not done or was interrupted. The message explains why.
+- **Your files are safe**: everything is backed up. Eject the disk before unplugging it.
+- **Almost everything is safe**: click **See the list** to know what was not copied and what to do,
+  then **Back up again**.
+- **Another message**: the backup is not complete. The sentence below the title says what to do. Your
+  files are still on the PC.
 
-If the application reports **many changes** that you did not make, choose **Do not back up** and ask
-for help.
+To stop a running backup, click **Stop**. It will be incomplete: do it again when you can.
+
+## If a question appears
+
+The application asks for your agreement when **many files have changed** or when a **folder is now
+empty**. If you did not do this yourself, choose **Do not back up** and ask for help: your previous
+backup will stay untouched.
 
 ## Switching disks
 
-1. Disconnect the first disk (see below) and connect the second one.
-2. Wait for its green dot, then click **Back up** again.
+1. Eject and unplug the first disk (see below), then connect the second one.
+2. Wait until its name appears, then click **Back up**.
 
-The window shows the date of the last backup of each disk. Keep one of them away from the PC, and
-avoid connecting both at the same time: an accident would then affect only one.
+When no disk is connected, the window shows how old the backup of each one is. Keep one of them away
+from the PC, and avoid connecting both at the same time: an accident would then affect only one.
 
 ## Recovering a file
 
@@ -41,4 +49,5 @@ Old versions are kept for 180 days.
 ## Changing the settings
 
 Click **Settings** to choose the folders, the disks and the language. A disk must be connected to be
-added. Removing a folder or a disk from the list never deletes what is already backed up.
+added. Removing a folder or a disk from the list never deletes what is already backed up. The
+version number, useful when asking for help, is at the very bottom.

@@ -1,5 +1,7 @@
 //! Runs a backup in its own thread, so that the windows stay responsive.
 
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -7,9 +9,11 @@ use std::thread;
 
 use chrono::Local;
 
+use super::pace::{Pace, SCALE};
 use crate::engine::config::{Config, Disk};
+
 use crate::engine::report::{DiskReport, Failure};
-use crate::engine::run::{Event, Job, MassiveChange, Observer, Target, run};
+use crate::engine::run::{Event, Job, MassiveChange, Observer, Step, Target, run};
 use crate::platform::{DiskStatus, Platform, disk_status};
 
 pub enum Message {
@@ -32,11 +36,42 @@ pub struct Backup {
 struct Link {
     messages: Sender<Message>,
     answers: Receiver<bool>,
+    /// Only in a simulation.
+    pace: Option<Pace>,
+    /// Root of the disk being written, to end the wait of `pace` if it is unplugged.
+    roots: RefCell<Vec<(String, PathBuf)>>,
+    current_root: RefCell<Option<PathBuf>>,
 }
 
 impl Observer for Link {
     fn event(&self, event: Event) {
+        if let Some(pace) = &self.pace {
+            match &event {
+                Event::DiskStarted { name } => {
+                    // Disks are processed in order, and some may have been set aside.
+                    let mut roots = self.roots.borrow_mut();
+                    let index = roots.iter().position(|(n, _)| n == name);
+                    *self.current_root.borrow_mut() = index.map(|i| roots.remove(i).1);
+                    pace.disk_started();
+                }
+                Event::Progress { done, total } if !pace.progress(*done, *total) => return,
+                _ => {}
+            }
+        }
+        let is_search = matches!(event, Event::Analyzing);
         let _ = self.messages.send(Message::Event(event));
+        if let Some(pace) = self.pace.as_ref().filter(|_| is_search) {
+            pace.search();
+        }
+    }
+
+    fn step(&self, step: Step, _source: &Path) {
+        if let Some(pace) = &self.pace {
+            pace.catch_up(step == Step::Write, self.current_root.borrow().as_ref(), |done| {
+                let progress = Event::Progress { done, total: SCALE };
+                let _ = self.messages.send(Message::Event(progress));
+            });
+        }
     }
 
     fn confirm(&self, disk: &str, changes: &[MassiveChange]) -> bool {
@@ -54,7 +89,14 @@ impl Backup {
         let config = config.clone();
         let thread_cancel = cancel.clone();
         thread::spawn(move || {
-            let link = Link { messages: message_sender, answers: answer_receiver };
+            let _awake = Awake::new(&*platform);
+            let link = Link {
+                messages: message_sender,
+                answers: answer_receiver,
+                pace: platform.simulated_duration().map(|d| Pace::new(d, thread_cancel.clone())),
+                roots: RefCell::default(),
+                current_root: RefCell::default(),
+            };
             let reports = back_up(&*platform, &config, &disks, &thread_cancel, &link);
             let _ = link.messages.send(Message::Finished(reports));
         });
@@ -69,6 +111,22 @@ impl Backup {
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
         self.answer(false);
+    }
+}
+
+/// Keeps the PC awake until dropped, even if the backup crashes.
+struct Awake<'a>(&'a dyn Platform);
+
+impl<'a> Awake<'a> {
+    fn new(platform: &'a dyn Platform) -> Self {
+        platform.keep_awake(true);
+        Self(platform)
+    }
+}
+
+impl Drop for Awake<'_> {
+    fn drop(&mut self) {
+        self.0.keep_awake(false);
     }
 }
 
@@ -104,6 +162,7 @@ fn back_up(
             });
         }
     }
+    *link.roots.borrow_mut() = targets.iter().map(|t| (t.name.clone(), t.root.clone())).collect();
     let job = Job {
         folders: config.folders.clone(),
         retention_days: config.retention_days,
