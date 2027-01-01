@@ -27,7 +27,7 @@
 
 ## 5. Publishing
 
-- [ ] 5.1 Create the two key pairs with the maintainer, embed the public keys, store the first private key in the `release` environment restricted to tags `v*`; verify that a run on a branch cannot read it and that the maintainer has a copy of both
+- [x] 5.1 Create the two key pairs with the maintainer, embed the public keys, store the first private key in the `release` environment restricted to tags `v*`; verify that a run on a branch cannot read it and that the maintainer has a copy of both
 - [x] 5.2 Share the tests between the two workflows and add the release workflow; verify that a wrong tag, a tag outside `main` and a failing test create no release
 - [x] 5.3 Sign, check the signature with the embedded key and create the draft; verify that the draft holds the three files and is not visible to the application
 - [x] 5.4 Write `docs/releasing.md`: changing the version, tagging, trying the draft, publishing, and replacing a lost or stolen key; verify by following it for the first release
@@ -35,4 +35,4 @@
 ## 6. Validation on Windows
 
 - [x] 6.1 In the virtual machine, update from a draft with `--update-from`, then from a published release; verify the shortcut, the settings, the icon and the reaction of Defender
-- [ ] 6.2 Cut the network during the download, then update a program located in `C:\Program Files`; verify that the installed version still works
+- [x] 6.2 Cut the network during the download, then update a program located in `C:\Program Files`; verify that the installed version still works
