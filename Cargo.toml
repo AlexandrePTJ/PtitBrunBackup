@@ -1,6 +1,6 @@
 [package]
 name = "ptitbrun-backup"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "Very simple one-way backup of a Windows PC to external disks"
 license = "MIT"
