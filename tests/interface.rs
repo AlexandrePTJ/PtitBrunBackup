@@ -61,10 +61,16 @@ impl Fixture {
         Config::load(&self.path("settings/config.toml")).ok().unwrap()
     }
 
+    /// Patient: several tests write large files at once, and some test machines have slow disks.
     fn wait(&self, what: &str, condition: impl Fn(&App) -> bool) {
+        self.wait_within(Duration::from_secs(30), what, condition);
+    }
+
+    fn wait_within(&self, limit: Duration, what: &str, condition: impl Fn(&App) -> bool) {
         let start = Instant::now();
         while !condition(&self.app) {
-            assert!(start.elapsed() < Duration::from_secs(5), "timeout: {what}");
+            let title = self.app.main.get_state_title();
+            assert!(start.elapsed() < limit, "timeout: {what}, still showing: {title}");
             std::thread::sleep(Duration::from_millis(5));
             self.app.tick();
         }
@@ -244,13 +250,13 @@ fn time_to_back_up() {
 fn connection_and_disconnection_are_detected_in_time() {
     let f = Fixture::configured(&[]);
     f.app.tick();
-    // `wait` fails after 5 seconds, the limit of the specification.
+    let limit = Duration::from_secs(5); // From the specification.
     fs::create_dir(f.path("disks/ONE")).unwrap();
-    f.wait_title(ONE);
+    f.wait_within(limit, ONE, |app| app.main.get_state_title() == ONE);
     assert_eq!(f.sentence(), "Never backed up, 410 GB free");
     assert_eq!(f.buttons(), ["Back up"]);
     fs::remove_dir(f.path("disks/ONE")).unwrap();
-    f.wait_title(NONE);
+    f.wait_within(limit, NONE, |app| app.main.get_state_title() == NONE);
     assert!(f.buttons().is_empty());
 }
 
