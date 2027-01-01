@@ -514,7 +514,9 @@ fn button_returns_when_a_lost_disk_is_connected_again() {
     let f = with_large_copy();
     f.click("Back up");
     f.start_copy();
-    f.wait("the copy", |app| app.main.get_progress() > 0.0);
+    // A real disk vanishes at once, but this folder is deleted piece by piece. Doing it while the
+    // large file is being written leaves the time to finish before the application looks at it.
+    f.wait("the large file", |app| app.main.get_progress() > 0.05);
     fs::remove_dir_all(f.path("disks/ONE")).unwrap();
     f.wait_title("The backup stopped");
     assert!(f.sentence().starts_with("ONE is no longer connected."));
